@@ -1,0 +1,353 @@
+"""Wayland backend: screen, mouse, keyboard and clipboard through xdg-desktop-portal.
+
+Wayland does not let a program read the screen or inject input the X11 way (the capture is
+just black). The supported route is the RemoteDesktop portal: the user allows it once in a
+system dialog, then frames arrive over PipeWire and input goes back over D-Bus.
+"""
+import itertools
+import os
+import threading
+import time
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gst", "1.0")
+from gi.repository import Gio, GLib, Gst  # noqa: E402
+
+BUS = "org.freedesktop.portal.Desktop"
+PATH = "/org/freedesktop/portal/desktop"
+REMOTE = "org.freedesktop.portal.RemoteDesktop"
+CAST = "org.freedesktop.portal.ScreenCast"
+CLIP = "org.freedesktop.portal.Clipboard"
+TEXT_MIMES = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"]
+
+# Linux evdev codes (linux/input-event-codes.h)
+BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}
+KEYS = {
+    "esc": 1, "backspace": 14, "tab": 15, "enter": 28, "ctrl": 29, "shift": 42, "alt": 56,
+    "space": 57, "caps_lock": 58, "f11": 87, "f12": 88, "print_screen": 99, "home": 102, "up": 103,
+    "page_up": 104, "left": 105, "right": 106, "end": 107, "down": 108, "page_down": 109,
+    "insert": 110, "delete": 111, "media_volume_mute": 113, "media_volume_down": 114,
+    "media_volume_up": 115, "cmd": 125, "menu": 127, "media_next": 163, "media_play_pause": 164,
+    "media_previous": 165, **{f"f{i}": 58 + i for i in range(1, 11)},
+}
+
+
+class Cancelled(Exception):
+    """The user pressed Cancel in the permission dialog."""
+
+
+def char_keysym(ch):
+    o = ord(ch)
+    return o if 0x20 <= o <= 0x7E or 0xA0 <= o <= 0xFF else 0x01000000 | o
+
+
+class Screen:
+    """One shared monitor: its position on the desktop and a PipeWire pipeline for its pixels."""
+
+    def __init__(self, node, props, fd):
+        self.node = node
+        self.left, self.top = props.get("position", (0, 0))
+        self.width, self.height = props["size"]
+        self.lock = threading.Lock()
+        self.frame = None  # (width, height, stride, bytes)
+        self.stamp = 0
+        self.fd = fd
+        self.pipe = Gst.parse_launch(
+            f"pipewiresrc fd={fd} path={node} do-timestamp=true ! videoconvert ! "
+            "video/x-raw,format=BGRx ! appsink name=sink max-buffers=1 drop=true sync=false")
+        self.sink = self.pipe.get_by_name("sink")
+        self.pipe.set_state(Gst.State.PLAYING)
+
+    def grab(self):
+        """Newest frame and its number. The compositor only sends frames when something changed."""
+        with self.lock:
+            sample = self.sink.emit("try-pull-sample", 0 if self.frame else 2 * Gst.SECOND)
+            if sample:
+                caps = sample.get_caps().get_structure(0)
+                w, h = caps.get_value("width"), caps.get_value("height")
+                buf = sample.get_buffer()
+                data = buf.extract_dup(0, buf.get_size())
+                self.frame = (w, h, len(data) // h, data)
+                self.stamp += 1
+            return self.frame, self.stamp
+
+    def stop(self):
+        self.pipe.set_state(Gst.State.NULL)
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+
+
+class WaylandDesktop:
+    def __init__(self, token_file: Path, stay_awake=True):
+        Gst.init(None)
+        self.token_file = token_file
+        self.conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.sender = self.conn.get_unique_name()[1:].replace(".", "_")
+        self.ids = itertools.count(int(time.time()) % 100000)
+        self.session = None
+        self.screens = []
+        self.generation = 0  # goes up on every new session; 0 = never connected
+        self.status = "Waiting for permission on the PC"
+        self.pos = (0.0, 0.0)  # Wayland hides the real pointer position, so we keep our own
+        self.clip_text = None  # text we put on the clipboard, None when another app owns it
+        self.clip_mimes = []
+        self.has_clipboard = False
+        self.closed = threading.Event()
+        self.first_result = threading.Event()
+        threading.Thread(target=GLib.MainLoop().run, daemon=True, name="glib").start()
+        self._subscribe("org.freedesktop.portal.Session", "Closed", self._on_closed)
+        self._subscribe(CLIP, "SelectionTransfer", self._on_transfer)
+        self._subscribe(CLIP, "SelectionOwnerChanged", self._on_owner)
+        if stay_awake:
+            self._stay_awake()
+        threading.Thread(target=self._keep_session, daemon=True, name="portal").start()
+
+    # ---------------------------------------------------------------- D-Bus helpers
+    def _subscribe(self, iface, signal, fn, path=None):
+        return self.conn.signal_subscribe(
+            BUS, iface, signal, path, None, Gio.DBusSignalFlags.NONE,
+            lambda _c, _s, obj, _i, _n, params: fn(obj, params.unpack()))
+
+    def _call(self, iface, method, sig, *args, fds=False):
+        params = GLib.Variant(sig, args)
+        if fds:
+            reply, fdlist = self.conn.call_with_unix_fd_list_sync(
+                BUS, PATH, iface, method, params, None, Gio.DBusCallFlags.NONE, 5000, None, None)
+            return fdlist.get(reply.unpack()[0])
+        return self.conn.call_sync(
+            BUS, PATH, iface, method, params, None, Gio.DBusCallFlags.NONE, 5000, None).unpack()
+
+    def _request(self, iface, method, sig, *args, options=None, timeout=30):
+        """Portal request: the method returns at once, the answer comes as a Response signal."""
+        token = f"phonedesk{next(self.ids)}"
+        done, box = threading.Event(), []
+
+        def on_response(_obj, res):
+            box.append(res)
+            done.set()
+
+        sub = self._subscribe("org.freedesktop.portal.Request", "Response", on_response,
+                              f"{PATH}/request/{self.sender}/{token}")
+        try:
+            opts = dict(options or {}, handle_token=GLib.Variant("s", token))
+            self._call(iface, method, sig, *args, opts)
+            if not done.wait(timeout):
+                raise TimeoutError(f"{method}: no answer from the desktop")
+        finally:
+            self.conn.signal_unsubscribe(sub)
+        code, result = box[0]
+        if code == 1:
+            raise Cancelled(method)
+        if code:
+            raise RuntimeError(f"{method} was refused by the desktop (code {code})")
+        return result
+
+    def _stay_awake(self):
+        """A locked or sleeping PC stops remote control, so block idle + suspend while we run."""
+        try:
+            self.conn.call_sync(
+                "org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager",
+                "Inhibit", GLib.Variant("(susu)", ("PhoneDesk", 0, "Remote control is on", 4 | 8)),
+                None, Gio.DBusCallFlags.NONE, 5000, None)
+        except GLib.Error as exc:
+            print(f"[!] Could not keep the PC awake: {exc.message}")
+
+    # ---------------------------------------------------------------- session
+    def _locked(self):
+        try:
+            return self.conn.call_sync(
+                "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver",
+                "GetActive", None, None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+        except GLib.Error:
+            return False
+
+    def _keep_session(self):
+        while True:
+            if self._locked():
+                self.status = "The PC is locked. Unlock it to continue"
+                time.sleep(2)
+                continue
+            self.status = "Waiting for permission on the PC"
+            self.closed.clear()
+            try:
+                self._open_session()
+            except Cancelled:
+                self.status = "Permission was denied on the PC. Start PhoneDesk again to retry"
+                print(f"[!] {self.status}")
+                self.first_result.set()
+                return
+            except Exception as exc:
+                print(f"[!] Screen sharing did not start, retrying: {exc}")
+                self._drop()
+                time.sleep(5)
+                continue
+            print("[ok] Screen sharing and control are on")
+            self.first_result.set()
+            self.closed.wait()
+            print("[!] The desktop stopped screen sharing (screen locked?)")
+            self._drop()
+            time.sleep(1)
+
+    def _open_session(self):
+        res = self._request(REMOTE, "CreateSession", "(a{sv})", options={
+            "session_handle_token": GLib.Variant("s", f"phonedesk{next(self.ids)}")})
+        self.session = s = res["session_handle"]
+        opts = {"types": GLib.Variant("u", 1 | 2), "persist_mode": GLib.Variant("u", 2)}
+        if self.token_file.exists():
+            opts["restore_token"] = GLib.Variant("s", self.token_file.read_text().strip())
+        self._request(REMOTE, "SelectDevices", "(oa{sv})", s, options=opts)
+        self._request(CAST, "SelectSources", "(oa{sv})", s, options={
+            "types": GLib.Variant("u", 1), "multiple": GLib.Variant("b", True),
+            "cursor_mode": GLib.Variant("u", 1)})  # hidden: the phone draws the pointer, no lag
+        try:
+            self._call(CLIP, "RequestClipboard", "(oa{sv})", s, {})
+        except GLib.Error:
+            pass
+        print("[..] If the PC shows a 'Remote Desktop' dialog: pick the screen, "
+              "turn on 'Allow Remote Interaction' and press Share")
+        res = self._request(REMOTE, "Start", "(osa{sv})", s, "", timeout=600)
+        if res.get("restore_token"):  # single use: each start returns the next one
+            self.token_file.touch(mode=0o600)
+            self.token_file.write_text(res["restore_token"])
+        if not res.get("devices", 0) & 2:
+            print("[!] 'Allow Remote Interaction' was off: the phone can only watch")
+        self.has_clipboard = bool(res.get("clipboard_enabled"))
+        self.clip_text, self.clip_mimes = None, []
+        self.screens = [
+            Screen(node, props, self._call(CAST, "OpenPipeWireRemote", "(oa{sv})", s, {}, fds=True))
+            for node, props in res["streams"]]
+        first = self.screens[0]
+        self.pos = (first.left + first.width / 2, first.top + first.height / 2)
+        self.generation += 1
+
+    def _drop(self):
+        screens, self.screens = self.screens, []
+        for scr in screens:
+            scr.stop()
+        session, self.session = self.session, None
+        if session:
+            try:
+                self.conn.call_sync(BUS, session, "org.freedesktop.portal.Session", "Close",
+                                    None, None, Gio.DBusCallFlags.NONE, 2000, None)
+            except GLib.Error:
+                pass  # already closed
+
+    def _on_closed(self, obj, _params):
+        if obj == self.session:
+            self.closed.set()
+
+    # ---------------------------------------------------------------- screen
+    def monitors(self):
+        """Same shape as mss: entry 0 is 'all screens' (not available here), then each screen."""
+        mons = [{"left": s.left, "top": s.top, "width": s.width, "height": s.height}
+                for s in self.screens]
+        return [{"left": 0, "top": 0, "width": 0, "height": 0}] + mons if mons else []
+
+    def grab(self, idx):
+        screens = self.screens
+        return screens[idx - 1].grab() if 1 <= idx <= len(screens) else (None, 0)
+
+    # ---------------------------------------------------------------- input
+    def _notify(self, method, sig, *args):
+        if self.session:
+            self._call(REMOTE, "Notify" + method, f"(oa{{sv}}{sig})", self.session, {}, *args)
+
+    @property
+    def position(self):
+        return self.pos
+
+    @position.setter
+    def position(self, xy):
+        x, y = xy
+        for s in self.screens:
+            if s.left <= x < s.left + s.width and s.top <= y < s.top + s.height:
+                self.pos = (x, y)
+                self._notify("PointerMotionAbsolute", "udd", s.node,
+                             float(x - s.left), float(y - s.top))
+                return
+
+    def press(self, button):
+        self._notify("PointerButton", "iu", button, 1)
+
+    def release(self, button):
+        self._notify("PointerButton", "iu", button, 0)
+
+    def click(self, button, count=1):
+        for _ in range(count):
+            self.press(button)
+            self.release(button)
+
+    def scroll(self, dx, dy):
+        if dy:
+            self._notify("PointerAxisDiscrete", "ui", 0, -dy)
+        if dx:
+            self._notify("PointerAxisDiscrete", "ui", 1, dx)
+
+    def _key(self, name, state):
+        if name in KEYS:
+            self._notify("KeyboardKeycode", "iu", KEYS[name], state)
+        elif len(name) == 1:
+            self._notify("KeyboardKeysym", "iu", char_keysym(name), state)
+        else:
+            raise ValueError(f"unknown key {name!r}")
+
+    def down(self, name):
+        self._key(name, 1)
+
+    def up(self, name):
+        self._key(name, 0)
+
+    def type(self, text):
+        for ch in text:
+            self.down(ch)
+            self.up(ch)
+
+    def lock(self):
+        self.conn.call_sync("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
+                            "org.gnome.ScreenSaver", "Lock", None, None,
+                            Gio.DBusCallFlags.NONE, 5000, None)
+
+    # ---------------------------------------------------------------- clipboard
+    def copy(self, text):
+        self.clip_text = text
+        self._call(CLIP, "SetSelection", "(oa{sv})", self.session,
+                   {"mime_types": GLib.Variant("as", TEXT_MIMES)})
+
+    def paste(self):
+        if self.clip_text is not None:
+            return self.clip_text
+        mime = next((m for m in TEXT_MIMES if m in self.clip_mimes), None)
+        if not mime:
+            return ""
+        fd = self._call(CLIP, "SelectionRead", "(os)", self.session, mime, fds=True)
+        with os.fdopen(fd, "rb") as fh:
+            return fh.read().decode("utf-8", "replace")
+
+    def _on_owner(self, _obj, params):
+        session, opts = params
+        if session == self.session:
+            mimes = opts.get("mime_types", [])
+            # GNOME sends this as "(as)", the spec says "as"
+            self.clip_mimes = list(mimes[0]) if isinstance(mimes, tuple) else list(mimes)
+            if not opts.get("session_is_owner"):
+                self.clip_text = None
+
+    def _on_transfer(self, _obj, params):
+        session, _mime, serial = params
+        if session == self.session:
+            threading.Thread(target=self._send_clip, args=(serial,), daemon=True).start()
+
+    def _send_clip(self, serial):
+        ok = False
+        try:
+            fd = self._call(CLIP, "SelectionWrite", "(ou)", self.session, serial, fds=True)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write((self.clip_text or "").encode())
+            ok = True
+        except (GLib.Error, OSError) as exc:
+            print(f"[clipboard] {exc}")
+        self._call(CLIP, "SelectionWriteDone", "(oub)", self.session, serial, ok)

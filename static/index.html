@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0d12">
+<title>PhoneDesk</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main id="stage">
+  <div id="screen"><canvas id="cv"></canvas></div>
+  <div id="cursor"></div>
+  <div id="status"><i id="dot"></i><span id="stat">Connecting…</span></div>
+  <div id="modsBadge" hidden></div>
+  <div id="hint">
+    <b>Trackpad mode</b>
+    1 finger: move pointer · tap: click<br>
+    2-finger tap: right-click · 2-finger drag: scroll<br>
+    pinch: zoom · press &amp; hold, then move: drag
+  </div>
+</main>
+
+<textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Keyboard input"></textarea>
+
+<section class="sheet" id="sheetKeys" hidden>
+  <div class="row" id="modRow"></div>
+  <h3>Keys</h3>
+  <div class="grid" id="keyGrid"></div>
+  <h3>Shortcuts</h3>
+  <div class="grid wide" id="shortcutGrid"></div>
+  <h3>Media</h3>
+  <div class="grid" id="mediaGrid"></div>
+  <h3>Function keys</h3>
+  <div class="grid" id="fnGrid"></div>
+</section>
+
+<section class="sheet" id="sheetMore" hidden>
+  <h3>Control</h3>
+  <div class="seg" id="modeSeg">
+    <button data-mode="trackpad">🖱️ Trackpad</button>
+    <button data-mode="touch">👆 Direct touch</button>
+  </div>
+  <label>Pointer speed <output id="speedOut"></output><input type="range" id="speed" min="0.5" max="4" step="0.1"></label>
+
+  <h3>Picture</h3>
+  <label class="sel">Screen <select id="monitor"></select></label>
+  <label>Quality <output id="qualityOut"></output><input type="range" id="quality" min="20" max="90" step="5"></label>
+  <label>Resolution <output id="scaleOut"></output><input type="range" id="scale" min="0.25" max="1" step="0.05"></label>
+  <label>Max FPS <output id="fpsOut"></output><input type="range" id="fps" min="2" max="30" step="1"></label>
+  <div class="seg">
+    <button data-preset="saver">Data saver</button>
+    <button data-preset="balanced">Balanced</button>
+    <button data-preset="sharp">Sharp</button>
+  </div>
+
+  <h3>Files &amp; clipboard</h3>
+  <button class="wideBtn" id="uploadBtn">📤 Send files to PC</button>
+  <input type="file" id="fileInput" multiple hidden>
+  <div id="uploadProg" hidden><div></div></div>
+  <textarea id="clipText" rows="3" placeholder="Text to send, or the PC clipboard appears here"></textarea>
+  <div class="seg">
+    <button id="clipGet">⬇️ PC clipboard</button>
+    <button id="clipSet">⬆️ To PC clipboard</button>
+    <button id="clipType">⌨️ Type on PC</button>
+    <button id="clipCopy">📋 Copy</button>
+  </div>
+
+  <h3>Other</h3>
+  <div class="seg">
+    <button id="fullBtn">⛶ Full screen</button>
+    <button id="lockBtn">🔒 Lock PC</button>
+    <button id="keyBtn">🔑 Change key</button>
+  </div>
+</section>
+
+<nav id="bar">
+  <button data-act="mode" id="btnMode"><b>🖱️</b><span>Trackpad</span></button>
+  <button data-act="kbd"><b>⌨️</b><span>Keyboard</span></button>
+  <button data-act="keys"><b>⌘</b><span>Keys</span></button>
+  <button data-act="zoom" id="btnZoom"><b>🔍</b><span>Zoom</span></button>
+  <button data-act="more"><b>⚙️</b><span>More</span></button>
+</nav>
+
+<div id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
