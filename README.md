@@ -1,135 +1,142 @@
 # PhoneDesk 📱➜🖥️
 
-Apne PC ki screen mobile pe live dekho aur mobile se hi PC chalao: mouse, keyboard, shortcuts, files, sab kuch.
-Phone pe koi app install nahi karni: bas browser mein ek link kholo.
+**English** | [Hinglish](README.hi.md)
 
-## Setup (sirf ek baar)
+See your PC's screen live on your phone and control it from there: mouse, keyboard, shortcuts, clipboard and files.
+Nothing to install on the phone, it all runs in the browser.
 
-1. PC pe **Python 3.9+** install karo (python.org, aur install karte waqt *"Add Python to PATH"* tick karna).
-2. Project PC pe lao:
-   ```
-   git clone https://github.com/<github-username>/phonedesk.git
-   cd phonedesk
-   ```
-3. Start karo:
-   - **Windows:** `start-windows.bat` pe double-click
-   - **Mac / Linux:** terminal mein `./start.sh`
+- Works on the same Wi-Fi, or from any network with `--remote`
+- Trackpad and direct touch modes, pinch to zoom
+- Sends only the parts of the screen that change and adapts to the connection, so it stays usable on slow networks
+- Linux (Wayland and X11), Windows and macOS
 
-   Pehli baar ye apne-aap zaroori cheezein install karega.
-4. Terminal mein ek **link aur QR code** dikhega. Phone (usi Wi-Fi pe) se QR scan karo, ho gaya ✅
-   (Windows Firewall puchhe to **Private networks** pe *Allow* karo.)
+> **Status:** developed and tested on Ubuntu 26.04 with GNOME on Wayland. The Windows and macOS code has not been
+> tested on real machines yet. Reports and fixes are welcome.
 
-> Link mein ek secret key hai. Ise kisi ko mat dena: jiske paas link hai wo PC chala sakta hai.
-> Nayi key banani ho to: `python server.py --new-key`
+## Quick start
 
-## Phone se kaise chalayein
+You need **Python 3.9+** on the PC. On Windows, tick *"Add Python to PATH"* in the installer.
 
-**🖱️ Trackpad mode** (default: laptop ke touchpad jaisa)
-| Gesture | Kaam |
-|---|---|
-| 1 ungli sarkao | Pointer move |
-| Tap | Left click (2 baar tap = double click) |
-| 2 ungli tap | Right click |
-| 2 ungli upar/neeche | Scroll |
-| Daba ke rakho, phir sarkao | Drag (file/window kheenchna, text select) |
-| Pinch | Zoom in/out |
+```
+git clone https://github.com/Gaurav-Chaudhari-2003/phonedesk.git
+cd phonedesk
+```
 
-**👆 Direct touch mode** (jahan touch karo wahin click)
-| Gesture | Kaam |
-|---|---|
-| Tap | Wahin click |
-| Swipe | Scroll |
-| Daba ke rakho | Right click |
-| Daba ke rakho, phir sarkao | Drag |
-| 2 ungli | Zoom & move |
+- **Linux / macOS:** run `./start.sh`
+- **Windows:** double-click `start-windows.bat`
 
-**Neeche wali bar:**
-- **⌨️ Keyboard:** phone ka keyboard khulta hai; jo type karoge wo PC pe type hoga (Hindi bhi).
-- **⌘ Keys:** Ctrl/Alt/Shift/Win (ek baar tap = agli key ke liye, do baar = lock), Esc, Tab, arrows,
-  F1-F12, Copy/Paste/Undo, Alt+Tab, Task Manager, Volume/Play-Pause...
-- **🔍 Zoom:** pointer ke paas zoom / wapas full screen.
-- **⚙️ More:** picture quality/FPS, screen select (2 monitor ho to), phone ➜ PC file bhejna,
-  clipboard sync, PC lock, full screen.
+The first start installs the Python packages into a local `.venv`. The terminal then shows a **link and a QR code**: scan
+it with a phone on the same Wi-Fi. If Windows Firewall asks, allow access on **private networks**.
 
-📌 Tip: phone ko **tirchha (landscape)** karo, screen badi dikhegi. Browser menu ➜ *"Add to Home screen"*
-karoge to app jaisa full-screen khulega.
+> [!WARNING]
+> The link contains a secret key. **Anyone who has the link can control your PC**, so never share it or show it in
+> screenshots. To replace it, start with `--new-key`; old links stop working.
+>
+> The same Wi-Fi link uses plain HTTP, which is not encrypted. Use it only on networks you trust.
 
-## Kisi bhi network se chalana (mobile data, doosra Wi-Fi)
+### Permissions
+
+- **Linux, Wayland:** the first start opens a permission dialog on the PC. Pick the screen, turn on
+  **Allow Remote Interaction** and press **Share**. The choice is remembered. If PhoneDesk reports that Wayland support is
+  missing, install (Debian/Ubuntu):
+  `sudo apt install python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-gl`
+- **Linux, X11:** install `xclip` for clipboard support.
+- **macOS:** allow **Screen Recording** and **Accessibility** for your terminal or Python in
+  System Settings ➜ Privacy & Security.
+
+## Using it
+
+| | 🖱️ Trackpad mode (default) | 👆 Direct touch mode |
+|---|---|---|
+| Tap | Left click at the pointer | Click where you tap |
+| Move one finger | Move the pointer | Scroll |
+| Press and hold | | Right click |
+| Press and hold, then move | Drag | Drag |
+| Two-finger tap | Right click | Right click |
+| Move two fingers | Scroll | Pan |
+| Pinch | Zoom | Zoom |
+
+The bar at the bottom:
+
+- **Trackpad / Touch:** switches between the two modes.
+- **Keyboard:** opens the phone's keyboard; what you type is typed on the PC.
+- **Keys:** Ctrl, Alt, Shift and Win (tap once for the next key, twice to lock), arrows, F1-F12, common shortcuts and
+  media keys.
+- **Zoom:** zooms in at the pointer, or back out.
+- **More:** picture quality and FPS, screen selection, sending files to the PC, clipboard, locking the PC, full screen.
+
+Turn the phone sideways for a bigger picture. *Add to Home screen* in the browser menu gives you a full-screen,
+app-like shortcut.
+
+## Access from any network
 
 ```
 ./start.sh --remote
 ```
 
-**"From ANY network, no app needed"** wala link/QR phone ke browser mein kholo. **Phone pe koi app nahi chahiye**, aur ye
-link hamesha same rehta hai, isliye Home screen pe add kar lo.
+On Windows: `start-windows.bat --remote`. Open the link titled **"From ANY network, no app needed"** on the phone. The
+phone needs no app, only the PC needs some one-time setup:
 
-PC pe ek baar ka setup: [Tailscale](https://tailscale.com) (login karke *Funnel* enable karo) aur `cloudflared`.
-Tailscale Funnel permanent link deta hai, par uske server door hain. Isliye page khulne ke baad screen aur mouse ka data
-paas wale Cloudflare raaste se chalta hai (ping kam). Wo raasta toot jaye to phone khud Funnel pe aa jaata hai aur baad
-mein wapas tez raaste pe. Sirf `cloudflared` ho to bhi chalega, bas link har baar badlega.
+| Installed on the PC | Result |
+|---|---|
+| [Tailscale](https://tailscale.com) with Funnel enabled, and [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) | A link that never changes, with low latency (recommended) |
+| Only cloudflared | Works, but the link changes on every start |
+| Only Tailscale with Funnel enabled | The link never changes, but latency can be higher |
 
-- Jab tak PhoneDesk `--remote` ke saath chal raha hai, **link internet pe khula hai**. Suraksha sirf secret key
-  (`#k=...`) se hai, isliye link kisi ko mat dena. Kaam khatam to `Ctrl+C`.
-- Link leak ho jaye to `./start.sh --remote --new-key` (phir naya QR scan karna padega).
-- Router mein port-forwarding mat karna: unsafe hai.
+If Funnel is not enabled for your Tailscale account yet, PhoneDesk prints the page where you can enable it.
 
-### Slow network
-Sirf screen ka badla hua hissa jaata hai, aur quality network ki speed ke hisaab se khud kam-zyada hoti hai: scroll ya
-video mein picture dhundhli lage to theek hai, rukte hi sharp ho jaati hai. Phir bhi slow ho to
-**More ➜ Data saver** dabao.
+With both installed, the phone opens the permanent Funnel link and the page then runs its live connection through a
+nearby Cloudflare tunnel. If that tunnel fails, it falls back to Funnel and switches back later.
 
-## Settings (`.env`)
+> [!WARNING]
+> While PhoneDesk runs with `--remote`, it is **reachable from the internet** and protected only by the secret key. Stop it
+> with `Ctrl+C` when you are done. Traffic is encrypted with HTTPS, but passes through Cloudflare, which could
+> technically read it. Do not forward a port on your router instead: that connection would not be encrypted.
 
-Pehli baar start karne pe `.env.example` se apne-aap `.env` ban jaati hai, aur usme ek random secret key daal di jaati
-hai. Settings `.env` mein badlo, phir PhoneDesk dobara start karo.
+If the connection is still slow, choose **More ➜ Data saver**. The picture may look blurry while things move; it sharpens
+as soon as they stop.
 
-| Setting | Kaam | Default |
-|---|---|---|
-| `PHONEDESK_KEY` | Link ki secret key (khaali = apne-aap banegi) | random |
-| `PHONEDESK_NAME` | Phone pe dikhne wala naam | PC ka hostname |
-| `PHONEDESK_REMOTE` | `true` = hamesha kisi bhi network wala link | `false` |
-| `PHONEDESK_HOST` / `PHONEDESK_PORT` | Server ka address aur port | `0.0.0.0` / `8765` |
-| `PHONEDESK_VIEW_ONLY` | `true` = phone sirf dekh sakta hai | `false` |
-| `PHONEDESK_ALLOW_SLEEP` | `true` = PC apne-aap lock/sleep ho sakta hai (Wayland) | `false` |
-| `PHONEDESK_UPLOAD_DIR` | Phone se aayi files ka folder | `~/Downloads/PhoneDesk` |
+## Settings
 
-> `.env` mein tumhari secret key hoti hai: ise kabhi commit ya share mat karna. (`.gitignore` mein pehle se hai.)
+The first start creates `.env` from [`.env.example`](.env.example) with a random key. Edit `.env` and restart PhoneDesk to
+apply changes. The file holds your secret key, so it is ignored by git.
 
-## Options
+| Setting | Command line | Meaning | Default |
+|---|---|---|---|
+| `PHONEDESK_KEY` | `--new-key` creates a new one | Secret key of the link, at least 12 characters | random |
+| `PHONEDESK_NAME` | | Name shown on the phone | host name |
+| `PHONEDESK_REMOTE` | `--remote` | Also make a link for any network | `false` |
+| `PHONEDESK_HOST` | `--host` | Address to listen on | `0.0.0.0` |
+| `PHONEDESK_PORT` | `--port` | Port to listen on | `8765` |
+| `PHONEDESK_VIEW_ONLY` | `--view-only` | The phone can watch but not control | `false` |
+| `PHONEDESK_ALLOW_SLEEP` | `--allow-sleep` | Let the PC lock and sleep by itself (Wayland) | `false` |
+| `PHONEDESK_UPLOAD_DIR` | `--upload-dir` | Where files from the phone are saved | `~/Downloads/PhoneDesk` |
 
-Ye options `.env` ki setting se upar chalte hain. `.env` mein `true` ki hui cheez ek baar ke liye band karni ho to
-`--no-` lagao, jaise `--no-remote`.
+Command line options win over `.env`. To turn a `true` setting off for one run, use the `--no-` form, for example
+`--no-remote`.
 
-```
-python server.py --remote           # kisi bhi network se chalne wala link
-python server.py --port 8765        # alag port
-python server.py --allow-sleep      # PC ko apne-aap lock/sleep hone do (Linux Wayland)
-python server.py --view-only        # phone sirf dekh sakta hai, chala nahi sakta
-python server.py --new-key          # nayi secret key (purane link band)
-python server.py --upload-dir D:\Phone   # phone se aayi files yahan save hongi
-```
+## Known limits
 
-## Dhyan rakhne wali baatein
-- **Mac:** System Settings ➜ Privacy & Security mein Terminal/Python ko **Screen Recording** aur
-  **Accessibility** permission deni hogi.
-- **Linux (Wayland, jaise Ubuntu GNOME):** pehli baar PC pe ek permission dialog aayega: screen chuno,
-  **Allow Remote Interaction** on karo, **Share** dabao. Uske baad yaad rehta hai. Dialog na aaye aur error ho to:
-  `sudo apt install python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-gl`
-  - PhoneDesk chalte waqt PC apne-aap **lock ya sleep nahi hoga**, kyunki lock hote hi GNOME remote control band
-    kar deta hai. Yaani PC khula rahega: aas-paas koi aur ho to dhyan rakhna.
-  - PC lock ho jaye to unlock PC pe hi karna padega.
-  - Hindi/emoji clipboard se paste hote hain (Ctrl+V), isliye terminal mein type nahi honge.
-  - PC ke asli mouse ka pointer phone pe nahi dikhta, sirf phone wala pointer dikhta hai.
-- **Linux (X11):** clipboard ke liye `xclip` install karo.
-- **Windows:** "Run as administrator" waali windows (UAC popup, Task Manager) control karni hon to server
-  bhi administrator se chalao. Lock screen / Ctrl+Alt+Del pe control nahi hota (Windows ki security).
-- Phone se audio (PC ki awaaz) abhi nahi aati.
+- No sound from the PC.
+- **Linux, Wayland:**
+  - The PC does **not lock or sleep by itself** while PhoneDesk runs, because GNOME ends remote control when the screen
+    locks. Keep that in mind if other people can reach the PC. A locked PC has to be unlocked at the PC itself.
+  - Characters that are not on the keyboard layout, such as Hindi or emoji, are pasted with Ctrl+V. This does not work in
+    most terminals.
+  - The phone shows its own pointer, not the movements of the PC's physical mouse.
+- **Windows:** the lock screen and Ctrl+Alt+Del cannot be controlled. To control windows that run as administrator, start
+  PhoneDesk as administrator too.
 
-## Ye kaise kaam karta hai
-`server.py` (aiohttp) screen ko `mss` se (Wayland pe `wayland.py`: portal + PipeWire se) capture karta hai, badle hue hisson ki JPEG WebSocket pe bhejta hai.
-Phone har update ka jawab deta hai; usse speed naap ke utna hi bheja jaata hai jitna network sambhal sake, isliye
-lag jama nahi hota. Phone se aaye touch/keys ko `pynput` (Windows/Mac), portal (Wayland) ya XTEST (X11) se PC ke asli
-mouse-keyboard events bana deta hai. Phone wala hissa `static/` mein simple HTML/JS hai.
+## How it works
+
+- [`server.py`](server.py) is an [aiohttp](https://docs.aiohttp.org) server. It captures the screen, compares it with the
+  last picture and sends the changed areas as JPEGs over a WebSocket. The phone acknowledges every update; from that the
+  server estimates the speed of the connection and never queues more than it can carry.
+- [`wayland.py`](wayland.py) handles screen, input and clipboard on Wayland through the RemoteDesktop portal and PipeWire.
+  Elsewhere, [mss](https://github.com/BoboTiG/python-mss) captures the screen, and
+  [pynput](https://github.com/moses-palmer/pynput) or XTEST (X11) sends the input.
+- [`static/`](static/) is the phone side: plain HTML, CSS and JavaScript without a build step.
 
 ## License
+
 [MIT](LICENSE)
