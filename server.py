@@ -63,7 +63,9 @@ except ImportError:
 
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
-TOKEN_FILE = BASE / ".token"
+ENV_FILE = BASE / ".env"
+ENV_EXAMPLE = BASE / ".env.example"
+OLD_TOKEN_FILE = BASE / ".token"  # where the key was kept before .env
 PORTAL_TOKEN_FILE = BASE / ".portal_token"
 
 if sys.platform.startswith("win"):
@@ -83,7 +85,8 @@ capture_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="capture")
 # One input thread keeps mouse/keyboard events in the order they arrived.
 input_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="input")
 
-CONFIG = {"token": "", "view_only": False, "upload_dir": Path.home() / "Downloads" / "PhoneDesk"}
+CONFIG = {"token": "", "name": socket.gethostname(), "view_only": False,
+          "upload_dir": Path.home() / "Downloads" / "PhoneDesk"}
 CLIENTS = set()
 
 
@@ -521,7 +524,7 @@ class Client:
 
 async def send_hello(ws, mons):
     await ws.send_json({
-        "t": "hello", "platform": PLATFORM, "host": socket.gethostname(),
+        "t": "hello", "platform": PLATFORM, "host": CONFIG["name"],
         "viewOnly": CONFIG["view_only"], "clipboard": has_clipboard(),
         "monitors": [{"i": i, "w": m["width"], "h": m["height"]} for i, m in enumerate(mons)],
     })
@@ -725,18 +728,57 @@ def lan_ip():
         s.close()
 
 
-def load_token(renew):
-    if not renew and TOKEN_FILE.exists():
-        tok = TOKEN_FILE.read_text().strip()
-        if tok:
-            return tok
-    tok = secrets.token_urlsafe(12)
-    TOKEN_FILE.write_text(tok)
-    try:
-        os.chmod(TOKEN_FILE, 0o600)
-    except OSError:
-        pass
-    return tok
+def read_env():
+    """Settings from .env; real environment variables win over the file."""
+    env = {}
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text(encoding="utf-8-sig").splitlines():
+            name, sep, value = line.strip().partition("=")
+            if sep and not name.startswith("#"):
+                value = value.strip()
+                if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+                    value = value[1:-1]
+                env[name.strip()] = value
+    env.update((k, v) for k, v in os.environ.items() if k.startswith("PHONEDESK_"))
+    return env
+
+
+def env_flag(env, name):
+    value = env.get(name, "").lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("", "0", "false", "no", "off"):
+        return False
+    sys.exit(f"[!] {name} in .env must be true or false, not {value!r}")
+
+
+def save_key(key):
+    """Writes the key into .env (created from .env.example when missing), keeping all other lines."""
+    source = ENV_FILE if ENV_FILE.exists() else ENV_EXAMPLE
+    text = source.read_text(encoding="utf-8-sig") if source.exists() else ""
+    line = f"PHONEDESK_KEY={key}"
+    text, found = re.subn(r"(?m)^[ \t]*PHONEDESK_KEY[ \t]*=.*$", line, text, count=1)
+    if not found:
+        text = f"{text.rstrip()}\n{line}\n".lstrip()
+    ENV_FILE.touch(mode=0o600)
+    if os.name == "posix":
+        ENV_FILE.chmod(0o600)  # also when the user made the file by hand
+    ENV_FILE.write_text(text, encoding="utf-8")
+
+
+def load_key(env, renew):
+    key = env.get("PHONEDESK_KEY", "")
+    if renew and "PHONEDESK_KEY" in os.environ:
+        sys.exit("[!] --new-key has no effect while the PHONEDESK_KEY environment variable is set")
+    if renew or not key:
+        old = "" if renew or not OLD_TOKEN_FILE.exists() else OLD_TOKEN_FILE.read_text().strip()
+        key = old or secrets.token_urlsafe(12)
+        save_key(key)
+        OLD_TOKEN_FILE.unlink(missing_ok=True)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{12,}", key):
+        sys.exit("[!] PHONEDESK_KEY needs at least 12 letters, digits, - or _ "
+                 "(leave it empty to get a random one)")
+    return key
 
 
 def show_link(title, base):
@@ -875,17 +917,27 @@ class Tunnel:
 
 def main():
     global desktop, mouse, tunnel
-    ap = argparse.ArgumentParser(description="Control this PC from your phone's browser.")
-    ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--host", default="0.0.0.0", help="address to listen on (default: all)")
-    ap.add_argument("--remote", action="store_true", help="also make a link that works from any network")
-    ap.add_argument("--allow-sleep", action="store_true", help="let the PC lock/sleep by itself (Wayland)")
-    ap.add_argument("--view-only", action="store_true", help="phone can watch but not control")
+    env = read_env()
+    flag = argparse.BooleanOptionalAction
+    port = env.get("PHONEDESK_PORT") or "8765"
+    ap = argparse.ArgumentParser(description="Control this PC from your phone's browser.",
+                                 epilog="Defaults for these options can be set in .env, see .env.example")
+    ap.add_argument("--port", type=int, default=port)
+    ap.add_argument("--host", default=env.get("PHONEDESK_HOST") or "0.0.0.0",
+                    help="address to listen on (default: all)")
+    ap.add_argument("--remote", action=flag, default=env_flag(env, "PHONEDESK_REMOTE"),
+                    help="also make a link that works from any network")
+    ap.add_argument("--allow-sleep", action=flag, default=env_flag(env, "PHONEDESK_ALLOW_SLEEP"),
+                    help="let the PC lock/sleep by itself (Wayland)")
+    ap.add_argument("--view-only", action=flag, default=env_flag(env, "PHONEDESK_VIEW_ONLY"),
+                    help="phone can watch but not control")
     ap.add_argument("--new-key", action="store_true", help="make a new access key (old links stop working)")
-    ap.add_argument("--upload-dir", help="where files sent from the phone are saved")
+    ap.add_argument("--upload-dir", default=env.get("PHONEDESK_UPLOAD_DIR"),
+                    help="where files sent from the phone are saved")
     args = ap.parse_args()
 
-    CONFIG["token"] = load_token(args.new_key)
+    CONFIG["token"] = load_key(env, args.new_key)
+    CONFIG["name"] = env.get("PHONEDESK_NAME") or CONFIG["name"]
     CONFIG["view_only"] = args.view_only
     if args.upload_dir:
         CONFIG["upload_dir"] = Path(args.upload_dir).expanduser()

@@ -6,7 +6,11 @@ Phone pe koi app install nahi karni: bas browser mein ek link kholo.
 ## Setup (sirf ek baar)
 
 1. PC pe **Python 3.9+** install karo (python.org, aur install karte waqt *"Add Python to PATH"* tick karna).
-2. Ye `phonedesk` folder PC pe kahin bhi rakh do.
+2. Project PC pe lao:
+   ```
+   git clone https://github.com/<github-username>/phonedesk.git
+   cd phonedesk
+   ```
 3. Start karo:
    - **Windows:** `start-windows.bat` pe double-click
    - **Mac / Linux:** terminal mein `./start.sh`
@@ -74,7 +78,27 @@ Sirf screen ka badla hua hissa jaata hai, aur quality network ki speed ke hisaab
 video mein picture dhundhli lage to theek hai, rukte hi sharp ho jaati hai. Phir bhi slow ho to
 **More ➜ Data saver** dabao.
 
+## Settings (`.env`)
+
+Pehli baar start karne pe `.env.example` se apne-aap `.env` ban jaati hai, aur usme ek random secret key daal di jaati
+hai. Settings `.env` mein badlo, phir PhoneDesk dobara start karo.
+
+| Setting | Kaam | Default |
+|---|---|---|
+| `PHONEDESK_KEY` | Link ki secret key (khaali = apne-aap banegi) | random |
+| `PHONEDESK_NAME` | Phone pe dikhne wala naam | PC ka hostname |
+| `PHONEDESK_REMOTE` | `true` = hamesha kisi bhi network wala link | `false` |
+| `PHONEDESK_HOST` / `PHONEDESK_PORT` | Server ka address aur port | `0.0.0.0` / `8765` |
+| `PHONEDESK_VIEW_ONLY` | `true` = phone sirf dekh sakta hai | `false` |
+| `PHONEDESK_ALLOW_SLEEP` | `true` = PC apne-aap lock/sleep ho sakta hai (Wayland) | `false` |
+| `PHONEDESK_UPLOAD_DIR` | Phone se aayi files ka folder | `~/Downloads/PhoneDesk` |
+
+> `.env` mein tumhari secret key hoti hai: ise kabhi commit ya share mat karna. (`.gitignore` mein pehle se hai.)
+
 ## Options
+
+Ye options `.env` ki setting se upar chalte hain. `.env` mein `true` ki hui cheez ek baar ke liye band karni ho to
+`--no-` lagao, jaise `--no-remote`.
 
 ```
 python server.py --remote           # kisi bhi network se chalne wala link
@@ -106,3 +130,6 @@ python server.py --upload-dir D:\Phone   # phone se aayi files yahan save hongi
 Phone har update ka jawab deta hai; usse speed naap ke utna hi bheja jaata hai jitna network sambhal sake, isliye
 lag jama nahi hota. Phone se aaye touch/keys ko `pynput` (Windows/Mac), portal (Wayland) ya XTEST (X11) se PC ke asli
 mouse-keyboard events bana deta hai. Phone wala hissa `static/` mein simple HTML/JS hai.
+
+## License
+[MIT](LICENSE)

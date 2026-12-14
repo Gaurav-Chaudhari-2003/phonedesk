@@ -1,4 +1,9 @@
+# private: access key and settings
+.env
+.env.*
+!.env.example
 .token
 .portal_token
+
 .venv/
 __pycache__/
