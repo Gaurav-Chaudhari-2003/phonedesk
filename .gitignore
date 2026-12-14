@@ -1,3 +1,4 @@
 .token
+.portal_token
 .venv/
 __pycache__/

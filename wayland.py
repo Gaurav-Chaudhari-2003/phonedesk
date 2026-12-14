@@ -6,6 +6,7 @@ system dialog, then frames arrive over PipeWire and input goes back over D-Bus.
 """
 import itertools
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -34,6 +35,13 @@ KEYS = {
 }
 
 
+# GPU buffers first: with plain memory GNOME sends no frames while an app is full screen.
+CONVERTERS = [
+    "video/x-raw(memory:DMABuf) ! glupload ! glcolorconvert ! gldownload",
+    "videoconvert",
+]
+
+
 class Cancelled(Exception):
     """The user pressed Cancel in the permission dialog."""
 
@@ -54,16 +62,32 @@ class Screen:
         self.frame = None  # (width, height, stride, bytes)
         self.stamp = 0
         self.fd = fd
-        self.pipe = Gst.parse_launch(
-            f"pipewiresrc fd={fd} path={node} do-timestamp=true ! videoconvert ! "
-            "video/x-raw,format=BGRx ! appsink name=sink max-buffers=1 drop=true sync=false")
+        self.pipe = None
+        for convert in CONVERTERS:
+            if self._play(convert):
+                break
+        else:
+            print("[!] The desktop gives no picture yet")
+
+    def _play(self, convert):
+        if self.pipe:
+            self.pipe.set_state(Gst.State.NULL)
+        try:
+            self.pipe = Gst.parse_launch(
+                f"pipewiresrc fd={self.fd} path={self.node} do-timestamp=true ! {convert} ! "
+                "video/x-raw,format=BGRx ! appsink name=sink max-buffers=1 drop=true sync=false")
+        except GLib.Error as exc:  # a GStreamer plugin is not installed
+            print(f"[!] {exc.message}")
+            return False
         self.sink = self.pipe.get_by_name("sink")
         self.pipe.set_state(Gst.State.PLAYING)
+        self.grab(wait=3)
+        return self.frame is not None
 
-    def grab(self):
+    def grab(self, wait=0):
         """Newest frame and its number. The compositor only sends frames when something changed."""
         with self.lock:
-            sample = self.sink.emit("try-pull-sample", 0 if self.frame else 2 * Gst.SECOND)
+            sample = self.sink.emit("try-pull-sample", int(wait * Gst.SECOND))
             if sample:
                 caps = sample.get_caps().get_structure(0)
                 w, h = caps.get_value("width"), caps.get_value("height")
@@ -96,6 +120,7 @@ class WaylandDesktop:
         self.clip_text = None  # text we put on the clipboard, None when another app owns it
         self.clip_mimes = []
         self.has_clipboard = False
+        self.clip_sent = threading.Event()  # an app has read our clipboard text
         self.closed = threading.Event()
         self.first_result = threading.Event()
         threading.Thread(target=GLib.MainLoop().run, daemon=True, name="glib").start()
@@ -302,9 +327,29 @@ class WaylandDesktop:
         self._key(name, 0)
 
     def type(self, text):
-        for ch in text:
-            self.down(ch)
-            self.up(ch)
+        for run in re.findall(r"[\x20-\x7e\t]+|[^\x20-\x7e\t]+", text):
+            if run[0] > "~" and self.has_clipboard:
+                self._paste_run(run)
+                continue
+            for ch in run:
+                key = "tab" if ch == "\t" else ch
+                self.down(key)
+                self.up(key)
+
+    def _paste_run(self, text):
+        """Hindi, emoji, € ... are not on the keyboard layout and GNOME drops them: paste instead."""
+        before = self.paste()
+        self.copy(text)
+        time.sleep(0.05)
+        self.clip_sent.clear()
+        self.down("ctrl")
+        self.down("v")
+        self.up("v")
+        self.up("ctrl")
+        self.clip_sent.wait(1)
+        time.sleep(0.05)
+        if before:
+            self.copy(before)  # give the user's own clipboard text back
 
     def lock(self):
         self.conn.call_sync("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
@@ -351,3 +396,4 @@ class WaylandDesktop:
         except (GLib.Error, OSError) as exc:
             print(f"[clipboard] {exc}")
         self._call(CLIP, "SelectionWriteDone", "(oub)", self.session, serial, ok)
+        self.clip_sent.set()

@@ -6,15 +6,16 @@ const stage = $('#stage'), screenEl = $('#screen'), cv = $('#cv'), ctx = cv.getC
 const cursorEl = $('#cursor'), kbd = $('#kbd');
 
 // ------------------------------------------------------------------ access key
-const params = new URLSearchParams(location.search);
-let token = params.get('k') || localStorage.getItem('pd_key') || '';
-if (params.get('k')) {
+const keyIn = (s) => (s.match(/[?&#]k=([\w-]+)/) || [])[1]; // newer links use #k=, older ones ?k=
+const linkKey = keyIn(location.hash) || keyIn(location.search);
+let token = linkKey || localStorage.getItem('pd_key') || '';
+if (linkKey) {
   localStorage.setItem('pd_key', token);
   history.replaceState(null, '', location.pathname); // keep the key out of the address bar
 }
 function askKey() {
-  const k = prompt('Enter the access key shown on the PC (the part after ?k= in the link):', token);
-  if (k !== null) { token = k.trim(); localStorage.setItem('pd_key', token); }
+  const k = prompt('Enter the access key shown on the PC (the part after k= in the link):', token);
+  if (k !== null) { token = keyIn(k) || k.trim(); localStorage.setItem('pd_key', token); }
 }
 if (!token) askKey();
 
@@ -31,57 +32,97 @@ const saveS = () => localStorage.setItem('pd_settings', JSON.stringify(S));
 // ------------------------------------------------------------------ connection
 let ws = null, info = { platform: 'win', monitors: [], viewOnly: false };
 let frameW = 0, frameH = 0;
+let waiting = '';           // why the PC has no picture right now
+let drawing = Promise.resolve(); // frames are drawn strictly one after another
 const cur = { x: 0.5, y: 0.5, vis: false };
 const stats = { bytes: 0, frames: 0, rtt: 0 };
 
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function sendCfg() { send({ t: 'cfg', quality: S.quality, scale: S.scale, fps: S.fps, monitor: S.monitor }); }
 
-function connect() {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws?k=${encodeURIComponent(token)}`);
+// The permanent link (*.ts.net) goes through far-away servers. The PC also has a nearby address that
+// changes on every start: ask for it and run the live connection over that one.
+const viaFunnel = location.hostname.endsWith('.ts.net');
+let onFast = false, fastFails = 0, fastRest = 0;
+async function fastUrl() {
+  if (!viaFunnel || Date.now() < fastRest) return null;
+  try {
+    const r = await fetch('/api/fast', { headers: { 'X-Token': token }, signal: AbortSignal.timeout(8000) });
+    return r.ok ? (await r.json()).url : null;
+  } catch (e) { return null; }
+}
+if (viaFunnel) setInterval(async () => { // on the slow route: switch as soon as the fast one is up
+  if (!onFast && ws && ws.readyState === 1 && !g && await fastUrl()) ws.close();
+}, 15000);
+
+async function connect() {
+  const fast = await fastUrl();
+  onFast = !!fast;
+  let opened = false;
+  ws = new WebSocket((fast || location.origin).replace(/^http/, 'ws') + '/ws');
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { $('#dot').classList.add('on'); sendCfg(); };
+  ws.onopen = () => { opened = true; if (fast) fastFails = 0; $('#dot').classList.add('on'); send({ t: 'auth', k: token }); sendCfg(); };
   ws.onmessage = onMessage;
-  ws.onclose = async () => {
+  ws.onclose = (e) => {
+    if (fast && !opened && ++fastFails >= 2) { fastFails = 0; fastRest = Date.now() + 45000; } // use the slow route for a while
     $('#dot').classList.remove('on');
+    waiting = '';
     $('#stat').textContent = 'Disconnected, retrying…';
-    try {
-      const r = await fetch(`/api/check?k=${encodeURIComponent(token)}`);
-      if (r.status === 403) { $('#stat').textContent = 'Wrong access key'; askKey(); }
-    } catch (e) { /* PC offline */ }
+    if (e.code === 4403) { $('#stat').textContent = 'Wrong access key'; askKey(); }
     setTimeout(connect, 1500);
   };
 }
 
-async function onMessage(e) {
+function onMessage(e) {
   if (typeof e.data === 'string') {
     const m = JSON.parse(e.data);
-    if (m.t === 'hello') onHello(m);
+    if (m.t === 'hello') { setWaiting(''); onHello(m); }
+    else if (m.t === 'wait') setWaiting(m.text);
     else if (m.t === 'pong') stats.rtt = Math.round(performance.now() - m.ts);
     else if (m.t === 'clip') { $('#clipText').value = m.text; toast('Got the PC clipboard'); }
     return;
   }
   const buf = e.data, dv = new DataView(buf);
   const flags = dv.getUint8(0);
-  if (!dragPredict) {
+  if (!g && performance.now() - lastMove > 600) { // while moving, our own position is the newest
     cur.vis = !!(flags & 2);
     cur.x = dv.getUint16(1, true) / 65535;
     cur.y = dv.getUint16(3, true) / 65535;
     placeCursor();
   }
-  if (flags & 1) {
+  if (flags & 4) {
     stats.bytes += buf.byteLength; stats.frames++;
-    try {
-      const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, 5)], { type: 'image/jpeg' }));
-      if (bmp.width !== frameW || bmp.height !== frameH) {
-        frameW = cv.width = bmp.width; frameH = cv.height = bmp.height; layout();
-      }
-      ctx.drawImage(bmp, 0, 0);
-      bmp.close();
-    } catch (err) { /* bad frame: skip */ }
-    send({ t: 'ack' }); // ask for the next frame only once this one is drawn
+    drawing = drawing.then(() => drawFrame(buf));
   }
+}
+
+// Update: picture width, height, number of parts, then x, y, w, h, size of each part, then the JPEGs.
+async function drawFrame(buf) {
+  try {
+    const dv = new DataView(buf), W = dv.getUint16(5, true), H = dv.getUint16(7, true), n = dv.getUint8(9);
+    const parts = [];
+    for (let i = 0, p = 10, at = 10 + 12 * n; i < n; i++, p += 12) {
+      const size = dv.getUint32(p + 8, true);
+      parts.push({ x: dv.getUint16(p, true), y: dv.getUint16(p + 2, true),
+        w: dv.getUint16(p + 4, true), h: dv.getUint16(p + 6, true), // the JPEG may be smaller than this
+        bmp: createImageBitmap(new Blob([new Uint8Array(buf, at, size)], { type: 'image/jpeg' })) });
+      at += size;
+    }
+    const bmps = await Promise.all(parts.map((q) => q.bmp));
+    if (W !== frameW || H !== frameH) { frameW = cv.width = W; frameH = cv.height = H; layout(); }
+    bmps.forEach((bmp, i) => {
+      const q = parts[i];
+      ctx.drawImage(bmp, q.x, q.y, q.w, q.h);
+      bmp.close();
+    });
+  } catch (err) { console.warn('bad frame', err); }
+  send({ t: 'ack' }); // tells the PC there is room for another update
+}
+
+function setWaiting(text) {
+  waiting = text;
+  $('#wait').hidden = !text;
+  $('#wait').textContent = text;
 }
 
 function onHello(m) {
@@ -89,7 +130,7 @@ function onHello(m) {
   const sel = $('#monitor');
   sel.innerHTML = '';
   m.monitors.forEach((mon) => {
-    if (mon.i === 0 && m.monitors.length <= 2) return; // only one screen: hide "all screens"
+    if (mon.i === 0 && (m.monitors.length <= 2 || !mon.w)) return; // hide "all screens" when useless
     const o = document.createElement('option');
     o.value = mon.i;
     o.textContent = mon.i === 0 ? `All screens (${mon.w}×${mon.h})` : `Screen ${mon.i} (${mon.w}×${mon.h})`;
@@ -174,7 +215,25 @@ if (window.visualViewport) { // keep the screen above the on-screen keyboard
 const TAP_MS = 280, TAP_PX = 10, HOLD_MS = 450, SCROLL_STEP = 28;
 let g = null;               // gesture in progress
 let lastTap = { t: 0, x: 0, y: 0, n: null };
-let dragPredict = false;    // while true, show our own predicted cursor
+let lastMove = 0;           // when this phone last moved the pointer
+let moveQueued = false;
+
+function queueMove() { // at most one move per display frame, always the newest position
+  lastMove = performance.now();
+  if (moveQueued) return;
+  moveQueued = true;
+  requestAnimationFrame(flushMove);
+}
+function flushMove() {
+  if (!moveQueued) return;
+  moveQueued = false;
+  send({ t: 'move', x: cur.x, y: cur.y });
+}
+function sendAt(o) { // button event at the pointer position the user sees
+  flushMove();
+  lastMove = performance.now();
+  send({ ...o, x: cur.x, y: cur.y });
+}
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -195,13 +254,13 @@ function onTouchStart(e) {
   const p = touchList(e), now = performance.now();
   if (p.length === 1 && !g) {
     g = { kind: 'one', start: now, x0: p[0].x, y0: p[0].y, lx: p[0].x, ly: p[0].y, lt: now,
-      moved: false, held: false, dragging: false, scrolling: false, ax: 0, ay: 0, rx: 0, ry: 0 };
+      moved: false, held: false, dragging: false, scrolling: false, ax: 0, ay: 0 };
     g.timer = setTimeout(onHold, HOLD_MS);
   } else if (p.length >= 2) {
     let start = now;
     if (g && g.kind === 'one') {
       clearTimeout(g.timer);
-      if (g.dragging) { send({ t: 'up', b: 'left' }); dragPredict = false; }
+      if (g.dragging) sendAt({ t: 'up', b: 'left' });
       if (!g.moved) start = g.start;
     }
     const m = mid(p[0], p[1]);
@@ -215,7 +274,7 @@ function onHold() {
   g.held = true;
   buzz(25);
   if (S.mode === 'trackpad') { // hold = grab: press the button, move to drag
-    send({ t: 'down', b: 'left' });
+    sendAt({ t: 'down', b: 'left' });
     g.dragging = true;
   }
 }
@@ -240,20 +299,13 @@ function onTouchMove(e) {
       if (S.mode === 'trackpad') {
         const dt = Math.max(1, now - g.lt), speed = Math.hypot(dx, dy) / dt;
         const f = S.speed * (monW() / 1280) * Math.min(3, 0.6 + speed * 0.9); // pointer acceleration
-        g.rx += dx * f; g.ry += dy * f;
-        const ix = Math.trunc(g.rx), iy = Math.trunc(g.ry);
-        g.rx -= ix; g.ry -= iy;
-        if (ix || iy) {
-          send({ t: 'rel', dx: ix, dy: iy });
-          cur.x = Math.min(1, Math.max(0, cur.x + ix / monW())); // predict locally: feels instant
-          cur.y = Math.min(1, Math.max(0, cur.y + iy / monH()));
-          cur.vis = true;
-          placeCursor(); followCursor();
-        }
+        cur.x = Math.min(1, Math.max(0, cur.x + dx * f / monW()));
+        cur.y = Math.min(1, Math.max(0, cur.y + dy * f / monH()));
+        cur.vis = true;
+        queueMove(); placeCursor(); followCursor();
       } else if (g.dragging) {
         const n = toNorm(t.x, t.y);
-        send({ t: 'move', x: n.x, y: n.y });
-        cur.x = n.x; cur.y = n.y; dragPredict = true; placeCursor();
+        cur.x = n.x; cur.y = n.y; queueMove(); placeCursor();
       } else if (g.scrolling) {
         scrollBy(dx, dy, g);
       }
@@ -298,9 +350,7 @@ function onTouchEnd(e) {
   if (g.kind === 'one' && left === 0) {
     clearTimeout(g.timer);
     if (g.dragging) {
-      if (S.mode === 'touch') { const n = toNorm(g.lx, g.ly); send({ t: 'up', b: 'left', x: n.x, y: n.y }); }
-      else send({ t: 'up', b: 'left' });
-      setTimeout(() => { dragPredict = false; }, 300);
+      sendAt({ t: 'up', b: 'left' });
     } else if (g.held && !g.moved && S.mode === 'touch') {
       const n = toNorm(g.x0, g.y0);
       send({ t: 'click', b: 'right', x: n.x, y: n.y, mods: takeMods() });
@@ -312,7 +362,7 @@ function onTouchEnd(e) {
     if (!g.moved && now - g.start < 400) { // two-finger tap = right-click
       buzz();
       if (S.mode === 'touch') { const n = toNorm(g.m0.x, g.m0.y); send({ t: 'click', b: 'right', x: n.x, y: n.y }); }
-      else send({ t: 'click', b: 'right' });
+      else sendAt({ t: 'click', b: 'right' });
     }
     g = null;
   }
@@ -320,7 +370,7 @@ function onTouchEnd(e) {
 
 function leftTap(x, y, now) {
   const mods = takeMods();
-  if (S.mode === 'trackpad') { send({ t: 'click', b: 'left', mods }); return; }
+  if (S.mode === 'trackpad') { sendAt({ t: 'click', b: 'left', mods }); return; }
   let n = toNorm(x, y);
   // second tap of a double-tap: reuse the first point so the PC sees a real double-click
   if (now - lastTap.t < 400 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30 && lastTap.n) n = lastTap.n;
@@ -596,7 +646,7 @@ $('#fullBtn').addEventListener('click', () => {
   else if (d.requestFullscreen) d.requestFullscreen().catch(() => toast('Use "Add to Home screen" for full screen'));
   else toast('Use "Add to Home screen" for full screen');
 });
-$('#lockBtn').addEventListener('click', () => { if (confirm('Lock the PC?')) send({ t: 'lock' }); });
+$('#lockBtn').addEventListener('click', () => { if (confirm('Lock the PC? You will need to unlock it at the PC itself before you can control it again.')) send({ t: 'lock' }); });
 $('#keyBtn').addEventListener('click', () => { askKey(); if (ws) ws.close(); });
 
 let toastTimer;

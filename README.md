@@ -50,16 +50,36 @@ Phone pe koi app install nahi karni: bas browser mein ek link kholo.
 📌 Tip: phone ko **tirchha (landscape)** karo, screen badi dikhegi. Browser menu ➜ *"Add to Home screen"*
 karoge to app jaisa full-screen khulega.
 
-## Ghar ke bahar se (mobile data pe) chalana hai?
+## Kisi bhi network se chalana (mobile data, doosra Wi-Fi)
 
-Sabse safe aur aasan tarika: **[Tailscale](https://tailscale.com)** (free).
-PC aur phone dono pe install karo, same account se login karo, phir phone pe link mein IP ki jagah
-PC ka Tailscale IP (`100.x.x.x`) daal do. Port-forwarding (router mein port kholna) **mat karna**: ye unsafe hai.
+```
+./start.sh --remote
+```
+
+**"From ANY network, no app needed"** wala link/QR phone ke browser mein kholo. **Phone pe koi app nahi chahiye**, aur ye
+link hamesha same rehta hai, isliye Home screen pe add kar lo.
+
+PC pe ek baar ka setup: [Tailscale](https://tailscale.com) (login karke *Funnel* enable karo) aur `cloudflared`.
+Tailscale Funnel permanent link deta hai, par uske server door hain. Isliye page khulne ke baad screen aur mouse ka data
+paas wale Cloudflare raaste se chalta hai (ping kam). Wo raasta toot jaye to phone khud Funnel pe aa jaata hai aur baad
+mein wapas tez raaste pe. Sirf `cloudflared` ho to bhi chalega, bas link har baar badlega.
+
+- Jab tak PhoneDesk `--remote` ke saath chal raha hai, **link internet pe khula hai**. Suraksha sirf secret key
+  (`#k=...`) se hai, isliye link kisi ko mat dena. Kaam khatam to `Ctrl+C`.
+- Link leak ho jaye to `./start.sh --remote --new-key` (phir naya QR scan karna padega).
+- Router mein port-forwarding mat karna: unsafe hai.
+
+### Slow network
+Sirf screen ka badla hua hissa jaata hai, aur quality network ki speed ke hisaab se khud kam-zyada hoti hai: scroll ya
+video mein picture dhundhli lage to theek hai, rukte hi sharp ho jaati hai. Phir bhi slow ho to
+**More ➜ Data saver** dabao.
 
 ## Options
 
 ```
+python server.py --remote           # kisi bhi network se chalne wala link
 python server.py --port 8765        # alag port
+python server.py --allow-sleep      # PC ko apne-aap lock/sleep hone do (Linux Wayland)
 python server.py --view-only        # phone sirf dekh sakta hai, chala nahi sakta
 python server.py --new-key          # nayi secret key (purane link band)
 python server.py --upload-dir D:\Phone   # phone se aayi files yahan save hongi
@@ -68,13 +88,21 @@ python server.py --upload-dir D:\Phone   # phone se aayi files yahan save hongi
 ## Dhyan rakhne wali baatein
 - **Mac:** System Settings ➜ Privacy & Security mein Terminal/Python ko **Screen Recording** aur
   **Accessibility** permission deni hogi.
-- **Linux:** X11 session chahiye (Wayland pe screen capture/control nahi chalega). Clipboard ke liye `xclip` install karo.
+- **Linux (Wayland, jaise Ubuntu GNOME):** pehli baar PC pe ek permission dialog aayega: screen chuno,
+  **Allow Remote Interaction** on karo, **Share** dabao. Uske baad yaad rehta hai. Dialog na aaye aur error ho to:
+  `sudo apt install python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-gl`
+  - PhoneDesk chalte waqt PC apne-aap **lock ya sleep nahi hoga**, kyunki lock hote hi GNOME remote control band
+    kar deta hai. Yaani PC khula rahega: aas-paas koi aur ho to dhyan rakhna.
+  - PC lock ho jaye to unlock PC pe hi karna padega.
+  - Hindi/emoji clipboard se paste hote hain (Ctrl+V), isliye terminal mein type nahi honge.
+  - PC ke asli mouse ka pointer phone pe nahi dikhta, sirf phone wala pointer dikhta hai.
+- **Linux (X11):** clipboard ke liye `xclip` install karo.
 - **Windows:** "Run as administrator" waali windows (UAC popup, Task Manager) control karni hon to server
   bhi administrator se chalao. Lock screen / Ctrl+Alt+Del pe control nahi hota (Windows ki security).
 - Phone se audio (PC ki awaaz) abhi nahi aati.
 
 ## Ye kaise kaam karta hai
-`server.py` (aiohttp) screen ko `mss` se capture karta hai, JPEG banake WebSocket pe bhejta hai (sirf tab
-jab screen badle, aur phone agla frame tabhi maangta hai jab pichhla dikha de, isliye slow Wi-Fi pe lag
-jama nahi hota). Phone se aaye touch/keys ko `pynput` (Windows/Mac) ya XTEST (Linux) se PC ke asli
+`server.py` (aiohttp) screen ko `mss` se (Wayland pe `wayland.py`: portal + PipeWire se) capture karta hai, badle hue hisson ki JPEG WebSocket pe bhejta hai.
+Phone har update ka jawab deta hai; usse speed naap ke utna hi bheja jaata hai jitna network sambhal sake, isliye
+lag jama nahi hota. Phone se aaye touch/keys ko `pynput` (Windows/Mac), portal (Wayland) ya XTEST (X11) se PC ke asli
 mouse-keyboard events bana deta hai. Phone wala hissa `static/` mein simple HTML/JS hai.

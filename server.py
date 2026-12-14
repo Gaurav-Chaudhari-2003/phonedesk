@@ -2,38 +2,54 @@
 """PhoneDesk - see and control your PC from your phone's browser.
 
 Run this on the PC, open the printed link (or scan the QR code) on your phone.
-Both devices must be on the same Wi-Fi / network (or use Tailscale/ZeroTier
-for access from anywhere).
+On the same Wi-Fi the normal link works; with --remote a Cloudflare tunnel gives
+an https link that works from any network.
 """
 import argparse
 import asyncio
 import io
 import json
 import os
+import re
 import secrets
+import shutil
+import signal
 import socket
 import struct
 import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import zlib
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
-import mss
-from PIL import Image
+from PIL import Image, ImageChops
 
-try:
-    from pynput.keyboard import Controller as KeyboardController
-    from pynput.keyboard import Key, KeyCode
-    from pynput.mouse import Button
-    from pynput.mouse import Controller as MouseController
-except Exception as exc:  # no display, Wayland without X, missing permission...
-    print(f"[!] Could not start the input controller (pynput): {exc}")
-    print("    On Linux you need an X11 session (Wayland is not supported).")
-    sys.exit(1)
+WAYLAND = sys.platform.startswith("linux") and (
+    os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY")))
+
+if WAYLAND:  # X11 tools only see a black screen here, see wayland.py
+    try:
+        import wayland
+    except (ImportError, ValueError) as exc:
+        print(f"[!] Wayland support is missing: {exc}")
+        print("    Run: sudo apt install python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire")
+        print("    then start PhoneDesk with ./start.sh")
+        sys.exit(1)
+else:
+    import mss
+    try:
+        from pynput.keyboard import Controller as KeyboardController
+        from pynput.keyboard import Key, KeyCode
+        from pynput.mouse import Button
+        from pynput.mouse import Controller as MouseController
+    except Exception as exc:  # no display, missing permission...
+        print(f"[!] Could not start the input controller (pynput): {exc}")
+        sys.exit(1)
 
 try:
     import pyperclip
@@ -48,6 +64,7 @@ except ImportError:
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 TOKEN_FILE = BASE / ".token"
+PORTAL_TOKEN_FILE = BASE / ".portal_token"
 
 if sys.platform.startswith("win"):
     PLATFORM = "win"
@@ -56,7 +73,9 @@ elif sys.platform == "darwin":
 else:
     PLATFORM = "linux"
 
-mouse = MouseController()
+tunnel = None  # Tunnel, created in main() with --remote
+desktop = None  # WaylandDesktop, created in main()
+mouse = None if WAYLAND else MouseController()
 
 # Capture runs in worker threads; mss objects must stay in the thread that made them.
 _tls = threading.local()
@@ -77,26 +96,142 @@ def _sct():
 
 
 def monitors():
-    """mss monitor list; index 0 is all screens combined, 1.. are single screens."""
+    """mss monitor list; index 0 is all screens combined, 1.. are single screens.
+    Empty while a Wayland session is still waiting for permission."""
+    if WAYLAND:
+        return desktop.monitors()
     return [dict(m) for m in _sct().monitors]
 
 
-def capture(mon_idx, last_crc, force, scale, quality):
+def grab(mon_idx):
+    """(width, height, stride, BGRX bytes) and a stamp that changes when the picture does."""
+    if WAYLAND:
+        return desktop.grab(mon_idx)
     sct = _sct()
     mons = sct.monitors
-    mon = mons[mon_idx] if 0 <= mon_idx < len(mons) else mons[1]
-    shot = sct.grab(mon)
-    raw = shot.bgra
-    crc = zlib.crc32(raw)
-    if crc == last_crc and not force:
-        return crc, None  # screen unchanged: send nothing
-    img = Image.frombytes("RGB", shot.size, raw, "raw", "BGRX")
-    if scale < 0.999:
-        size = (max(1, int(shot.width * scale)), max(1, int(shot.height * scale)))
-        img = img.resize(size, Image.BILINEAR)
-    buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=int(quality))
-    return crc, buf.getvalue()
+    shot = sct.grab(mons[mon_idx] if 0 <= mon_idx < len(mons) else mons[1])
+    raw = bytes(shot.bgra)
+    return (shot.width, shot.height, shot.width * 4, raw), zlib.crc32(raw)
+
+
+MIN_QUALITY = 25  # lowest JPEG quality used
+HALF_SIZE_BELOW = 15  # wanted quality under this: send big moving areas at half size too
+BAND = 64  # the picture is compared and sent in strips of this many pixel rows
+
+
+def changed_boxes(old, new):
+    """Areas of the picture that differ, aligned to JPEG's 16 pixel blocks."""
+    w, h = new.size
+    diff = ImageChops.difference(old, new)
+    boxes = []
+    for top in range(0, h, BAND):
+        box = diff.crop((0, top, w, min(top + BAND, h))).getbbox()
+        if not box:
+            continue
+        x0, y0 = box[0] // 16 * 16, top + box[1] // 16 * 16
+        x1, y1 = min(w, (box[2] + 15) // 16 * 16), min(h, top + (box[3] + 15) // 16 * 16)
+        if boxes:  # join with the strip above when that wastes little area
+            px0, py0, px1, py1 = boxes[-1]
+            j = (min(x0, px0), py0, max(x1, px1), y1)
+            parts = (x1 - x0) * (y1 - y0) + (px1 - px0) * (py1 - py0)
+            if py1 == y0 and (j[2] - j[0]) * (j[3] - j[1]) <= 1.3 * parts:
+                boxes[-1] = j
+                continue
+        boxes.append((x0, y0, x1, y1))
+    return boxes
+
+
+class Encoder:
+    """Turns screen frames into small updates for one phone: only what changed is sent."""
+
+    def __init__(self):
+        self.stamp = None
+        self.img = None  # the picture the phone has (or is about to have)
+        self.rough = set()  # strips last sent below full quality, to be sharpened later
+
+    def update(self, mon_idx, scale, quality, full_quality, force):
+        """Payload with the changes since the last call, or None."""
+        frame, stamp = grab(mon_idx)
+        if frame is None or (stamp == self.stamp and not force):
+            return None
+        self.stamp = stamp
+        w, h, stride, raw = frame
+        img = Image.frombytes("RGB", (w, h), raw, "raw", "BGRX", stride)
+        if scale < 0.999:
+            img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.BILINEAR)
+        if force or self.img is None or self.img.size != img.size:
+            boxes = [(0, 0, *img.size)]
+        else:
+            boxes = changed_boxes(self.img, img)
+        self.img = img
+        if not boxes:
+            return None
+        for _, y0, _, y1 in boxes:
+            bands = range(y0 // BAND, (y1 - 1) // BAND + 1)
+            if quality < full_quality:
+                self.rough.update(bands)
+            elif boxes[0][2:] == img.size:
+                self.rough.difference_update(bands)
+        return self._pack(boxes, quality)
+
+    def sharpen(self, full_quality):
+        """One rough strip again in full quality; called while the screen is still."""
+        if not self.rough:
+            return None
+        band = min(self.rough)
+        self.rough.discard(band)
+        w, h = self.img.size
+        if band * BAND >= h:
+            return None
+        return self._pack([(0, band * BAND, w, min((band + 1) * BAND, h))], full_quality)
+
+    def _pack(self, boxes, quality):
+        heads, jpegs = b"", []
+        area = sum((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in boxes)
+        shrink = quality < HALF_SIZE_BELOW and area > 0.2 * self.img.width * self.img.height
+        for box in boxes:
+            buf = io.BytesIO()
+            part = self.img.crop(box)
+            if shrink:  # the phone stretches it back; sharpen() repairs it once things stop moving
+                part = part.reduce(2)
+            part.save(buf, "JPEG", quality=max(MIN_QUALITY, int(quality)))
+            jpegs.append(buf.getvalue())
+            heads += struct.pack("<HHHHI", box[0], box[1], box[2] - box[0], box[3] - box[1],
+                                 len(jpegs[-1]))
+        return struct.pack("<HHB", *self.img.size, len(boxes)) + heads + b"".join(jpegs)
+
+
+class Link:
+    """Estimates the speed of the connection from the phone's acks, so that we never queue up
+    more than a moment of data: queued data is exactly what feels like a high ping."""
+
+    MAX_QUEUE = 0.08  # seconds of data allowed to be under way when adding another update
+
+    def __init__(self):
+        self.sent = deque()  # (time, bytes) of updates not acknowledged yet
+        self.trips = deque(maxlen=40)
+        self.speed = 250_000.0  # bytes per second
+        self.last_ack = 0.0
+
+    def ready(self, now):
+        if self.sent and now - self.sent[-1][0] > 3:
+            self.sent.clear()  # phone never acknowledged; don't stall forever
+        return not self.sent or (
+            len(self.sent) < 4 and sum(n for _, n in self.sent) / self.speed < self.MAX_QUEUE)
+
+    def on_send(self, size):
+        self.sent.append((time.perf_counter(), size))
+
+    def on_ack(self):
+        if not self.sent:
+            return
+        now = time.perf_counter()
+        at, size = self.sent.popleft()
+        self.trips.append(now - at)
+        if size > 4000:  # tiny updates say nothing about speed
+            took = now - max(at + min(self.trips), self.last_ack)
+            self.speed += 0.3 * (min(size / max(took, 0.004), 5e6) - self.speed)
+        self.last_ack = now
 
 
 def cursor_on(mon):
@@ -113,7 +248,7 @@ def cursor_on(mon):
 
 
 def frame_header(has_image, cur):
-    flags = (1 if has_image else 0) | (2 if cur else 0)
+    flags = (4 if has_image else 0) | (2 if cur else 0)
     cx, cy = cur if cur else (0, 0)
     return struct.pack("<BHH", flags, cx, cy)
 
@@ -125,7 +260,13 @@ KEY_ALIASES = {
     "pgdn": "page_down", "pageup": "page_up", "pagedown": "page_down", "del": "delete",
     "prtsc": "print_screen", "ins": "insert",
 }
-BUTTONS = {"left": Button.left, "right": Button.right, "middle": Button.middle}
+BUTTONS = wayland.BUTTONS if WAYLAND else {
+    "left": Button.left, "right": Button.right, "middle": Button.middle}
+
+
+def key_name(name):
+    low = KEY_ALIASES.get(name.lower(), name.lower())
+    return low if len(low) > 1 else name
 
 
 def to_key(name):
@@ -226,17 +367,21 @@ _kb = None
 
 def kb():  # created lazily inside the input thread
     global _kb
+    if WAYLAND:
+        return desktop
     if _kb is None:
         _kb = XTestKeyboard() if PLATFORM == "linux" else PynputKeyboard()
     return _kb
 
 
 def tap_key(name):
+    name = key_name(name)
     kb().down(name)
     kb().up(name)
 
 
 def press_combo(names):
+    names = [key_name(n) for n in names]
     for n in names:
         kb().down(n)
     for n in reversed(names):
@@ -252,7 +397,9 @@ def type_text(text):
 
 
 def lock_screen():
-    if PLATFORM == "win":
+    if WAYLAND:
+        desktop.lock()
+    elif PLATFORM == "win":
         import ctypes
         ctypes.windll.user32.LockWorkStation()
     elif PLATFORM == "mac":
@@ -279,15 +426,15 @@ def handle_input(msg, mon):
     elif t == "rel":
         mouse.move(int(msg.get("dx", 0)), int(msg.get("dy", 0)))
     elif t in ("down", "up"):
-        btn = BUTTONS.get(msg.get("b", "left"), Button.left)
+        btn = BUTTONS.get(msg.get("b"), BUTTONS["left"])
         if "x" in msg:
             mouse.position = abs_point(mon, msg["x"], msg["y"])
         (mouse.press if t == "down" else mouse.release)(btn)
     elif t == "click":
-        btn = BUTTONS.get(msg.get("b", "left"), Button.left)
+        btn = BUTTONS.get(msg.get("b"), BUTTONS["left"])
         if "x" in msg:
             mouse.position = abs_point(mon, msg["x"], msg["y"])
-        mods = [str(m) for m in msg.get("mods", [])]
+        mods = [key_name(str(m)) for m in msg.get("mods", [])]
         for m in mods:
             kb().down(m)
         mouse.click(btn, int(msg.get("n", 1)))
@@ -308,6 +455,29 @@ def handle_input(msg, mon):
         lock_screen()
 
 
+def clipboard():
+    return desktop if WAYLAND else pyperclip
+
+
+def has_clipboard():
+    return desktop.has_clipboard if WAYLAND else pyperclip is not None
+
+
+def clip_get():
+    try:
+        return clipboard().paste() if has_clipboard() else ""
+    except Exception as exc:
+        return f"(clipboard error: {exc})"
+
+
+def clip_set(text):
+    try:
+        if has_clipboard():
+            clipboard().copy(text)
+    except Exception as exc:
+        print(f"[clipboard] {exc}")
+
+
 def safe_input(msg, mon):
     try:
         handle_input(msg, mon)
@@ -320,17 +490,16 @@ def authed(given):
     return bool(given) and secrets.compare_digest(given.encode(), CONFIG["token"].encode())
 
 
+
 class Client:
     def __init__(self):
         self.mon_idx = 1
-        self.mon = monitors()[1]
         self.fps = 15
         self.scale = 0.6
         self.quality = 60
         self.force = True
-        self.ready = asyncio.Event()
-        self.ready.set()
-        self.sent_at = 0.0
+        self.link = Link()
+        self.held = set()  # mouse buttons this phone is holding down
 
     def configure(self, msg):
         if "fps" in msg:
@@ -340,54 +509,101 @@ class Client:
         if "quality" in msg:
             self.quality = min(max(int(msg["quality"]), 10), 95)
         if "monitor" in msg:
-            mons = monitors()
-            idx = int(msg["monitor"])
-            self.mon_idx = idx if 0 <= idx < len(mons) else 1
-            self.mon = mons[self.mon_idx]
+            self.mon_idx = int(msg["monitor"])
         self.force = True
+
+    def pick_monitor(self, mons):
+        low = 1 if WAYLAND else 0  # no "all screens" picture on Wayland
+        if not low <= self.mon_idx < len(mons):
+            self.mon_idx = 1
+        return mons[self.mon_idx]
+
+
+async def send_hello(ws, mons):
+    await ws.send_json({
+        "t": "hello", "platform": PLATFORM, "host": socket.gethostname(),
+        "viewOnly": CONFIG["view_only"], "clipboard": has_clipboard(),
+        "monitors": [{"i": i, "w": m["width"], "h": m["height"]} for i, m in enumerate(mons)],
+    })
 
 
 async def stream(ws, cl):
     loop = asyncio.get_running_loop()
-    last_crc, last_cur, next_frame = None, "none", 0.0
+    last_cur, next_frame, last_change = "none", 0.0, 0.0
+    enc, link, quality = Encoder(), cl.link, 50  # quality follows the speed of the connection
+    shown, waiting = None, None  # session the phone knows about, last "please wait" text
     while not ws.closed:
+        mons = monitors()
+        if not mons:  # Wayland: no permission yet, or the PC is locked
+            if desktop.status != waiting:
+                waiting, shown = desktop.status, None
+                await ws.send_json({"t": "wait", "text": waiting})
+            await asyncio.sleep(0.3)
+            continue
+        generation = desktop.generation if WAYLAND else 1
+        if generation != shown:
+            shown, waiting, cl.force = generation, None, True
+            link.sent.clear()
+            await send_hello(ws, mons)
         now = time.perf_counter()
-        cur = cursor_on(cl.mon)
+        cur = cursor_on(cl.pick_monitor(mons))
         if cur != last_cur:  # tiny cursor-only update, sent even between frames
             await ws.send_bytes(frame_header(False, cur))
             last_cur = cur
-        if not cl.ready.is_set() and now - cl.sent_at > 3:
-            cl.ready.set()  # phone never acknowledged; don't stall forever
-        if cl.ready.is_set() and now >= next_frame:
+        if now >= next_frame and link.ready(now):
             next_frame = now + 1 / cl.fps
             force, cl.force = cl.force, False
-            crc, jpeg = await loop.run_in_executor(
-                capture_pool, capture, cl.mon_idx, last_crc, force, cl.scale, cl.quality)
-            if jpeg is not None:
-                last_crc = crc
-                cl.ready.clear()  # wait for the phone to draw it before the next one
-                cl.sent_at = time.perf_counter()
-                await ws.send_bytes(frame_header(True, cur) + jpeg)
-        await asyncio.sleep(1 / 40)
+            quality = min(max(quality, 5), cl.quality)
+            data = await loop.run_in_executor(
+                capture_pool, enc.update, cl.mon_idx, cl.scale, quality, cl.quality, force)
+            if data:
+                last_change = now
+                cost = len(data) / link.speed  # seconds this update keeps the connection busy
+                quality += -10 if cost > 0.08 else 3 if cost < 0.03 else 0
+            elif force:
+                cl.force = True  # nothing captured yet, keep asking
+            elif not link.sent and now - last_change > 0.4:
+                data = await loop.run_in_executor(capture_pool, enc.sharpen, cl.quality)
+            if data:
+                link.on_send(len(data))
+                await ws.send_bytes(frame_header(True, cur) + data)
+        await asyncio.sleep(1 / 60)
+
+
+async def run_stream(ws, cl):
+    try:
+        await stream(ws, cl)
+    except (ConnectionError, asyncio.CancelledError):
+        pass
+    except Exception as exc:  # never leave the phone on a silent black screen
+        print(f"[stream] {type(exc).__name__}: {exc}")
+        await ws.close()
+
+
+async def ws_authed(ws):
+    """The key comes as the first message, so it never shows up in URLs or proxy logs."""
+    try:
+        msg = await ws.receive_json(timeout=10)
+        return msg.get("t") == "auth" and authed(str(msg.get("k", "")))
+    except (TypeError, ValueError, AttributeError, asyncio.TimeoutError):
+        return False
 
 
 async def ws_handler(request):
-    if not authed(request.query.get("k", "")):
-        return web.Response(status=403, text="bad key")
-    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20)
+    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20, compress=False)
     await ws.prepare(request)
-    peer = request.remote
+    peer = (request.headers.get("CF-Connecting-IP") or request.headers.get("X-Forwarded-For")
+            or request.remote)
+    if not await ws_authed(ws):
+        print(f"[!] Rejected a connection with a wrong key from {peer}")
+        await asyncio.sleep(1)
+        await ws.close(code=4403, message=b"bad key")
+        return ws
     print(f"[+] Phone connected from {peer}")
     CLIENTS.add(ws)
     cl = Client()
     loop = asyncio.get_running_loop()
-    mons = monitors()
-    await ws.send_json({
-        "t": "hello", "platform": PLATFORM, "host": socket.gethostname(),
-        "viewOnly": CONFIG["view_only"], "clipboard": pyperclip is not None,
-        "monitors": [{"i": i, "w": m["width"], "h": m["height"]} for i, m in enumerate(mons)],
-    })
-    task = asyncio.create_task(stream(ws, cl))
+    task = asyncio.create_task(run_stream(ws, cl))
     try:
         async for m in ws:
             if m.type != WSMsgType.TEXT:
@@ -398,36 +614,34 @@ async def ws_handler(request):
                 continue
             t = msg.get("t")
             if t == "ack":
-                cl.ready.set()
+                cl.link.on_ack()
             elif t == "ping":
                 await ws.send_json({"t": "pong", "ts": msg.get("ts")})
             elif t == "cfg":
                 cl.configure(msg)
+            elif CONFIG["view_only"]:
+                continue
             elif t == "clip_get":
-                text = ""
-                if pyperclip:
-                    try:
-                        text = pyperclip.paste()
-                    except Exception as exc:
-                        text = f"(clipboard error: {exc})"
+                text = await loop.run_in_executor(input_pool, clip_get)
                 await ws.send_json({"t": "clip", "text": text})
-            elif t == "clip_set" and pyperclip and not CONFIG["view_only"]:
-                try:
-                    pyperclip.copy(str(msg.get("text", "")))
-                except Exception as exc:
-                    print(f"[clipboard] {exc}")
-            elif not CONFIG["view_only"]:
-                loop.run_in_executor(input_pool, safe_input, msg, cl.mon)
+            elif t == "clip_set":
+                loop.run_in_executor(input_pool, clip_set, str(msg.get("text", "")))
+            else:
+                mons = monitors()
+                if not mons:
+                    continue
+                if t == "down":
+                    cl.held.add(msg.get("b", "left"))
+                elif t == "up":
+                    cl.held.discard(msg.get("b", "left"))
+                loop.run_in_executor(input_pool, safe_input, msg, cl.pick_monitor(mons))
     finally:
         task.cancel()
         CLIENTS.discard(ws)
+        for b in cl.held:  # connection lost in the middle of a drag: let go of the button
+            loop.run_in_executor(input_pool, safe_input, {"t": "up", "b": b}, None)
         print(f"[-] Phone disconnected ({peer})")
     return ws
-
-
-async def check_handler(request):
-    ok = authed(request.query.get("k", ""))
-    return web.json_response({"ok": ok}, status=200 if ok else 403)
 
 
 def unique_path(folder, name):
@@ -465,8 +679,21 @@ async def upload_handler(request):
     return web.json_response({"saved": saved, "dir": str(folder)})
 
 
+async def fast_handler(request):
+    """Address of the low-ping route, for a page that was opened through the permanent link."""
+    if not authed(request.headers.get("X-Token", "")):
+        await asyncio.sleep(1)
+        return web.json_response({"error": "forbidden"}, status=403)
+    return web.json_response({"url": tunnel.fast_url if tunnel else None})
+
+
 async def index_handler(request):
     return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+async def no_stale_files(request, response):
+    if request.path.startswith("/static"):  # phones must not keep running an old app.js
+        response.headers["Cache-Control"] = "no-cache"
 
 
 async def on_shutdown(app):
@@ -478,9 +705,10 @@ def make_app():
     app = web.Application(client_max_size=1 << 20)
     app.router.add_get("/", index_handler)
     app.router.add_get("/ws", ws_handler)
-    app.router.add_get("/api/check", check_handler)
+    app.router.add_get("/api/fast", fast_handler)
     app.router.add_post("/upload", upload_handler)
     app.router.add_static("/static", STATIC)
+    app.on_response_prepare.append(no_stale_files)
     app.on_shutdown.append(on_shutdown)
     return app
 
@@ -511,10 +739,147 @@ def load_token(renew):
     return tok
 
 
+def show_link(title, base):
+    url = f"{base}/#k={CONFIG['token']}"  # after '#': browsers never send this part to a server
+    print("=" * 60)
+    print(f" {title}\n   {url}")
+    print("=" * 60)
+    if qrcode:
+        qr = qrcode.QRCode(border=1)
+        qr.add_data(url)
+        qr.print_ascii(invert=True)
+    sys.stdout.flush()
+
+
+def tailscale_ip():
+    """This PC's private Tailscale address, or None when Tailscale is missing or logged out."""
+    try:
+        out = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() or None if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+class Tunnel:
+    """Public https access that opens in any phone browser, no app and no router setup needed.
+
+    Tailscale Funnel gives a link that never changes but its servers can be far away (high ping).
+    A Cloudflare quick tunnel is close by but gets a new address on every start. So the phone opens
+    the Funnel link and the page then runs its live connection over Cloudflare (see /api/fast).
+    With only one of the two available, that one does everything.
+    Both run as child processes, so access ends when PhoneDesk stops."""
+
+    FUNNEL = re.compile(r"https://[\w.-]+\.ts\.net")
+    CLOUDFLARE = re.compile(r"https://[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com")
+
+    def __init__(self, port):
+        self.port = port
+        self.procs = {}
+        self.stopping = False
+        self.fast_url = None  # current Cloudflare address, None while it is down
+        self.funnel_ok = False
+        self.funnel_known = threading.Event()
+        threading.Thread(target=self._run_funnel, daemon=True, name="funnel").start()
+        threading.Thread(target=self._run_cloudflare, daemon=True, name="cloudflare").start()
+
+    def _run_funnel(self):
+        if tailscale_ip():
+            self._funnel()
+        self.funnel_ok = False
+        self.funnel_known.set()
+
+    def _run_cloudflare(self):
+        if not shutil.which("cloudflared"):
+            self.funnel_known.wait(30)
+            print("[!] cloudflared is not installed: " + (
+                "the link works, but with a higher ping" if self.funnel_ok else "no public link"))
+            return
+        while not self.stopping:
+            self._cloudflare()
+
+    def _lines(self, *cmd):
+        proc = self.procs[cmd[0]] = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                                     text=True, start_new_session=True)
+        for line in proc.stdout:
+            yield line.strip()
+
+    def _funnel(self):
+        """Keeps Funnel running until we stop; returns when it cannot be used."""
+        while not self.stopping:
+            tail = []
+            for line in self._lines("tailscale", "funnel", "--yes", str(self.port)):
+                tail = (tail + [line])[-4:]
+                if "login.tailscale.com" in line:  # needs a one-time OK from the account owner
+                    print("[!] For a link that never changes, open this page once, press Enable and "
+                          f"start PhoneDesk again:\n    {line}", flush=True)
+                    self.procs["tailscale"].terminate()
+                    return
+                m = self.FUNNEL.search(line)
+                if m and not self.funnel_ok:
+                    self.funnel_ok = True
+                    self.funnel_known.set()
+                    show_link("From ANY network, no app needed (always the same link):", m.group(0))
+            if self.stopping:
+                break
+            print("[!] Tailscale Funnel stopped: " + " ".join(tail), flush=True)
+            if not self.funnel_ok:
+                return
+            time.sleep(5)
+
+    def _cloudflare(self):
+        url, tail = None, []
+        for line in self._lines("cloudflared", "tunnel", "--no-autoupdate", "--url",
+                                f"http://127.0.0.1:{self.port}"):
+            tail = (tail + [line])[-4:]
+            m = self.CLOUDFLARE.search(line)
+            if m and not url:
+                url = m.group(0)
+            if url and "Registered tunnel connection" in line:
+                threading.Thread(target=self._announce, args=(url,), daemon=True).start()
+                url = None
+        self.fast_url = None
+        if not self.stopping:
+            print("[!] Tunnel stopped, starting it again (the link will change):")
+            print("    " + "\n    ".join(tail), flush=True)
+            time.sleep(5)
+
+    def _announce(self, url):
+        proc = self.procs["cloudflared"]
+        # A phone that asks for the new name too early remembers "does not exist" for minutes,
+        # so hand it out only once public DNS knows it. DoH: the same must not happen to our router.
+        host = url.split("//")[1]
+        for _ in range(60):
+            time.sleep(2)
+            try:
+                req = urllib.request.Request(f"https://1.1.1.1/dns-query?name={host}&type=A",
+                                             headers={"accept": "application/dns-json"})
+                with urllib.request.urlopen(req, timeout=5) as res:
+                    if json.load(res).get("Answer"):
+                        break
+            except (OSError, ValueError):
+                pass
+        time.sleep(3)
+        if proc.poll() is not None:
+            return  # this tunnel is already gone again
+        self.fast_url = url
+        print("[ok] Fast route is up", flush=True)
+        self.funnel_known.wait(30)
+        if not self.funnel_ok:
+            show_link("From ANY network, no app needed (link changes on every start):", url)
+
+    def stop(self):
+        self.stopping = True
+        for proc in self.procs.values():
+            proc.terminate()
+
+
 def main():
+    global desktop, mouse, tunnel
     ap = argparse.ArgumentParser(description="Control this PC from your phone's browser.")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--host", default="0.0.0.0", help="address to listen on (default: all)")
+    ap.add_argument("--remote", action="store_true", help="also make a link that works from any network")
+    ap.add_argument("--allow-sleep", action="store_true", help="let the PC lock/sleep by itself (Wayland)")
     ap.add_argument("--view-only", action="store_true", help="phone can watch but not control")
     ap.add_argument("--new-key", action="store_true", help="make a new access key (old links stop working)")
     ap.add_argument("--upload-dir", help="where files sent from the phone are saved")
@@ -525,21 +890,27 @@ def main():
     if args.upload_dir:
         CONFIG["upload_dir"] = Path(args.upload_dir).expanduser()
 
-    if os.environ.get("XDG_SESSION_TYPE") == "wayland":
-        print("[!] Wayland session detected: screen capture/control may not work. Log in with an X11 session.")
+    if args.remote and not (shutil.which("cloudflared") or shutil.which("tailscale")):
+        sys.exit("[!] --remote needs tailscale or cloudflared on this PC")
 
-    url = f"http://{lan_ip()}:{args.port}/?k={CONFIG['token']}"
-    print("=" * 60)
-    print(" PhoneDesk is running" + ("  (VIEW ONLY)" if args.view_only else ""))
-    print(f" Open on your phone (same Wi-Fi):\n   {url}")
-    print("=" * 60)
-    if qrcode:
-        qr = qrcode.QRCode(border=1)
-        qr.add_data(url)
-        qr.print_ascii(invert=True)
-    print(" Keep the link private: anyone with it can control this PC.")
-    print(" Press Ctrl+C to stop.\n")
-    web.run_app(make_app(), host=args.host, port=args.port, print=None)
+    print("PhoneDesk is starting" + (" (VIEW ONLY)" if args.view_only else ""))
+    if WAYLAND:
+        desktop = mouse = wayland.WaylandDesktop(PORTAL_TOKEN_FILE, stay_awake=not args.allow_sleep)
+        desktop.first_result.wait(20)
+    show_link("On the same Wi-Fi:", f"http://{lan_ip()}:{args.port}")
+    if not args.remote and (ts := tailscale_ip()):
+        show_link("From ANY network, with Tailscale on the phone (always the same link):",
+                  f"http://{ts}:{args.port}")
+    print(" Keep the links private: anyone with them can control this PC.")
+    print(" Press Ctrl+C to stop.\n", flush=True)
+    if hasattr(signal, "SIGHUP"):  # terminal window closed: stop cleanly, do not leave tunnels behind
+        signal.signal(signal.SIGHUP, signal.default_int_handler)
+    tunnel = Tunnel(args.port) if args.remote else None
+    try:
+        web.run_app(make_app(), host=args.host, port=args.port, print=None)
+    finally:
+        if tunnel:
+            tunnel.stop()
 
 
 if __name__ == "__main__":

@@ -8,12 +8,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0d12">
 <title>PhoneDesk</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body>
 <main id="stage">
   <div id="screen"><canvas id="cv"></canvas></div>
   <div id="cursor"></div>
+  <div id="wait" hidden></div>
   <div id="status"><i id="dot"></i><span id="stat">Connecting…</span></div>
   <div id="modsBadge" hidden></div>
   <div id="hint">
@@ -86,6 +87,6 @@
 </nav>
 
 <div id="toast"></div>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=4"></script>
 </body>
 </html>

@@ -43,6 +43,12 @@ button { font: inherit; color: inherit; }
   background: var(--accent); color: #fff; border-radius: 99px; padding: 3px 10px; font-size: 12px;
   pointer-events: none;
 }
+#wait {
+  position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); width: max-content; max-width: 86%;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px;
+  text-align: center; pointer-events: none;
+}
+#wait[hidden] { display: none; }
 #hint {
   position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: 92%;
   background: rgba(10,12,18,.85); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;
