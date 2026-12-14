@@ -29,6 +29,8 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 from PIL import Image, ImageChops
 
+import terminal
+
 WAYLAND = sys.platform.startswith("linux") and (
     os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY")))
 
@@ -75,6 +77,7 @@ elif sys.platform == "darwin":
 else:
     PLATFORM = "linux"
 
+shell = None  # terminal.Terminal, started when a phone first opens it
 tunnel = None  # Tunnel, created in main() with --remote
 desktop = None  # WaylandDesktop, created in main()
 mouse = None if WAYLAND else MouseController()
@@ -85,7 +88,7 @@ capture_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="capture")
 # One input thread keeps mouse/keyboard events in the order they arrived.
 input_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="input")
 
-CONFIG = {"token": "", "name": socket.gethostname(), "view_only": False,
+CONFIG = {"token": "", "name": socket.gethostname(), "view_only": False, "terminal": False,
           "upload_dir": Path.home() / "Downloads" / "PhoneDesk"}
 CLIENTS = set()
 
@@ -502,6 +505,7 @@ class Client:
         self.quality = 60
         self.force = True
         self.link = Link()
+        self.paused = False  # the phone shows the terminal: do not send pictures
         self.held = set()  # mouse buttons this phone is holding down
 
     def configure(self, msg):
@@ -536,6 +540,9 @@ async def stream(ws, cl):
     enc, link, quality = Encoder(), cl.link, 50  # quality follows the speed of the connection
     shown, waiting = None, None  # session the phone knows about, last "please wait" text
     while not ws.closed:
+        if cl.paused:
+            await asyncio.sleep(0.1)
+            continue
         mons = monitors()
         if not mons:  # Wayland: no permission yet, or the PC is locked
             if desktop.status != waiting:
@@ -592,7 +599,8 @@ async def ws_authed(ws):
         return False
 
 
-async def ws_handler(request):
+async def open_ws(request):
+    """The WebSocket and the phone's address; the socket is already closed if the key was wrong."""
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20, compress=False)
     await ws.prepare(request)
     peer = (request.headers.get("CF-Connecting-IP") or request.headers.get("X-Forwarded-For")
@@ -601,9 +609,56 @@ async def ws_handler(request):
         print(f"[!] Rejected a connection with a wrong key from {peer}")
         await asyncio.sleep(1)
         await ws.close(code=4403, message=b"bad key")
+    return ws, peer
+
+
+async def term_handler(request):
+    """The terminal has its own connection, so pictures never hold up typed commands."""
+    global shell
+    ws, peer = await open_ws(request)
+    if ws.closed:
+        return ws
+    if not CONFIG["terminal"]:
+        await ws.send_json({"t": "off"})
+        await ws.close()
+        return ws
+    if not (shell and shell.alive):
+        shell = terminal.Terminal()
+    term = shell
+    print(f"[+] Terminal opened from {peer}")
+    CLIENTS.add(ws)
+    try:
+        await term.attach(ws)
+        first = True
+        async for m in ws:
+            if m.type != WSMsgType.TEXT:
+                continue
+            try:
+                msg = json.loads(m.data)
+                t = msg.get("t")
+                if t == "in":
+                    term.write(str(msg["s"]))
+                elif t == "ack":
+                    term.shown(ws, int(msg["n"]))
+                elif t == "size":
+                    term.resize(msg["cols"], msg["rows"], redraw=first)
+                    first = False
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+    finally:
+        term.detach(ws)
+        CLIENTS.discard(ws)
+        print(f"[-] Terminal closed ({peer})")
+    return ws
+
+
+async def ws_handler(request):
+    ws, peer = await open_ws(request)
+    if ws.closed:
         return ws
     print(f"[+] Phone connected from {peer}")
     CLIENTS.add(ws)
+    await ws.send_json({"t": "features", "terminal": CONFIG["terminal"]})
     cl = Client()
     loop = asyncio.get_running_loop()
     task = asyncio.create_task(run_stream(ws, cl))
@@ -622,6 +677,9 @@ async def ws_handler(request):
                 await ws.send_json({"t": "pong", "ts": msg.get("ts")})
             elif t == "cfg":
                 cl.configure(msg)
+            elif t == "pause":
+                cl.paused = bool(msg.get("on"))
+                cl.force = True
             elif CONFIG["view_only"]:
                 continue
             elif t == "clip_get":
@@ -696,18 +754,22 @@ async def index_handler(request):
 
 async def no_stale_files(request, response):
     if request.path.startswith("/static"):  # phones must not keep running an old app.js
-        response.headers["Cache-Control"] = "no-cache"
+        vendor = request.path.startswith("/static/vendor")  # big, and only changes with its ?v=
+        response.headers["Cache-Control"] = "max-age=31536000" if vendor else "no-cache"
 
 
 async def on_shutdown(app):
     for ws in list(CLIENTS):
         await ws.close()
+    if shell:
+        shell.close()
 
 
 def make_app():
     app = web.Application(client_max_size=1 << 20)
     app.router.add_get("/", index_handler)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/term", term_handler)
     app.router.add_get("/api/fast", fast_handler)
     app.router.add_post("/upload", upload_handler)
     app.router.add_static("/static", STATIC)
@@ -743,11 +805,13 @@ def read_env():
     return env
 
 
-def env_flag(env, name):
+def env_flag(env, name, default=False):
     value = env.get(name, "").lower()
+    if not value:
+        return default
     if value in ("1", "true", "yes", "on"):
         return True
-    if value in ("", "0", "false", "no", "off"):
+    if value in ("0", "false", "no", "off"):
         return False
     sys.exit(f"[!] {name} in .env must be true or false, not {value!r}")
 
@@ -782,6 +846,9 @@ def load_key(env, renew):
 
 
 def show_link(title, base):
+    if not sys.stdout.isatty():  # running as a service: the key must not end up in the system log
+        print(f" {title} {base} (run ./start.sh in a terminal to see the full link)", flush=True)
+        return
     url = f"{base}/#k={CONFIG['token']}"  # after '#': browsers never send this part to a server
     print("=" * 60)
     print(f" {title}\n   {url}")
@@ -800,6 +867,22 @@ def tailscale_ip():
         return out.stdout.strip() or None if out.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def funnel_link():
+    """The permanent Funnel address of this PC, or None."""
+    try:
+        out = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=5)
+        name = json.loads(out.stdout)["Self"]["DNSName"].rstrip(".")
+        return f"https://{name}" if name else None
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
+
+
+def port_in_use(host, port):
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex(("127.0.0.1" if host == "0.0.0.0" else host, port)) == 0
 
 
 class Tunnel:
@@ -825,8 +908,14 @@ class Tunnel:
         threading.Thread(target=self._run_cloudflare, daemon=True, name="cloudflare").start()
 
     def _run_funnel(self):
-        if tailscale_ip():
-            self._funnel()
+        if shutil.which("tailscale"):
+            patience = threading.Timer(30, self.funnel_known.set)  # others stop waiting for us then
+            patience.daemon = True
+            patience.start()
+            while not self.stopping:  # right after login Tailscale may still be connecting
+                if tailscale_ip() and not self._funnel():
+                    break
+                time.sleep(5)
         self.funnel_ok = False
         self.funnel_known.set()
 
@@ -846,27 +935,24 @@ class Tunnel:
             yield line.strip()
 
     def _funnel(self):
-        """Keeps Funnel running until we stop; returns when it cannot be used."""
-        while not self.stopping:
-            tail = []
-            for line in self._lines("tailscale", "funnel", "--yes", str(self.port)):
-                tail = (tail + [line])[-4:]
-                if "login.tailscale.com" in line:  # needs a one-time OK from the account owner
-                    print("[!] For a link that never changes, open this page once, press Enable and "
-                          f"start PhoneDesk again:\n    {line}", flush=True)
-                    self.procs["tailscale"].terminate()
-                    return
-                m = self.FUNNEL.search(line)
-                if m and not self.funnel_ok:
-                    self.funnel_ok = True
-                    self.funnel_known.set()
+        """Runs Funnel until it ends. False when trying again is pointless."""
+        tail = []
+        for line in self._lines("tailscale", "funnel", "--yes", str(self.port)):
+            tail = (tail + [line])[-4:]
+            if "login.tailscale.com" in line:  # needs a one-time OK from the account owner
+                print("[!] For a link that never changes, open this page once, press Enable and "
+                      f"start PhoneDesk again:\n    {line}", flush=True)
+                self.procs["tailscale"].terminate()
+                return False
+            m = self.FUNNEL.search(line)
+            if m:
+                if not self.funnel_ok:
                     show_link("From ANY network, no app needed (always the same link):", m.group(0))
-            if self.stopping:
-                break
-            print("[!] Tailscale Funnel stopped: " + " ".join(tail), flush=True)
-            if not self.funnel_ok:
-                return
-            time.sleep(5)
+                self.funnel_ok = True
+                self.funnel_known.set()
+        if not self.stopping:
+            print("[!] Tailscale Funnel stopped, trying again: " + " ".join(tail), flush=True)
+        return True
 
     def _cloudflare(self):
         url, tail = None, []
@@ -931,6 +1017,8 @@ def main():
                     help="let the PC lock/sleep by itself (Wayland)")
     ap.add_argument("--view-only", action=flag, default=env_flag(env, "PHONEDESK_VIEW_ONLY"),
                     help="phone can watch but not control")
+    ap.add_argument("--terminal", action=flag, default=env_flag(env, "PHONEDESK_TERMINAL", True),
+                    help="let the phone open a terminal (Linux and macOS)")
     ap.add_argument("--new-key", action="store_true", help="make a new access key (old links stop working)")
     ap.add_argument("--upload-dir", default=env.get("PHONEDESK_UPLOAD_DIR"),
                     help="where files sent from the phone are saved")
@@ -939,9 +1027,16 @@ def main():
     CONFIG["token"] = load_key(env, args.new_key)
     CONFIG["name"] = env.get("PHONEDESK_NAME") or CONFIG["name"]
     CONFIG["view_only"] = args.view_only
+    CONFIG["terminal"] = args.terminal and terminal.AVAILABLE and not args.view_only
     if args.upload_dir:
         CONFIG["upload_dir"] = Path(args.upload_dir).expanduser()
 
+    if port_in_use(args.host, args.port):
+        print(f"PhoneDesk (or another program) is already running on port {args.port}.")
+        show_link("On the same Wi-Fi:", f"http://{lan_ip()}:{args.port}")
+        if args.remote and (link := funnel_link()):
+            show_link("From ANY network, no app needed (always the same link):", link)
+        sys.exit(1)
     if args.remote and not (shutil.which("cloudflared") or shutil.which("tailscale")):
         sys.exit("[!] --remote needs tailscale or cloudflared on this PC")
 

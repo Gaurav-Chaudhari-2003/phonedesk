@@ -61,7 +61,7 @@ async function connect() {
   let opened = false;
   ws = new WebSocket((fast || location.origin).replace(/^http/, 'ws') + '/ws');
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { opened = true; if (fast) fastFails = 0; $('#dot').classList.add('on'); send({ t: 'auth', k: token }); sendCfg(); };
+  ws.onopen = () => { opened = true; if (fast) fastFails = 0; $('#dot').classList.add('on'); send({ t: 'auth', k: token }); sendCfg(); if (Term.open) { send({ t: 'pause', on: true }); Term.reroute(); } };
   ws.onmessage = onMessage;
   ws.onclose = (e) => {
     if (fast && !opened && ++fastFails >= 2) { fastFails = 0; fastRest = Date.now() + 45000; } // use the slow route for a while
@@ -77,6 +77,7 @@ function onMessage(e) {
   if (typeof e.data === 'string') {
     const m = JSON.parse(e.data);
     if (m.t === 'hello') { setWaiting(''); onHello(m); }
+    else if (m.t === 'features') { info.terminal = m.terminal; $('#btnTerm').hidden = !m.terminal; }
     else if (m.t === 'wait') setWaiting(m.text);
     else if (m.t === 'pong') stats.rtt = Math.round(performance.now() - m.ts);
     else if (m.t === 'clip') { $('#clipText').value = m.text; toast('Got the PC clipboard'); }
@@ -126,7 +127,7 @@ function setWaiting(text) {
 }
 
 function onHello(m) {
-  info = m;
+  info = { ...info, ...m };
   const sel = $('#monitor');
   sel.innerHTML = '';
   m.monitors.forEach((mon) => {
@@ -427,6 +428,7 @@ function maybeResetKbd() {
   if (v.length < SENTINEL.length || v.length > 60 || v.endsWith('\n') || !v.startsWith(SENTINEL)) resetKbd();
 }
 function typed(bs, add) {
+  if (Term.open) return Term.typed(bs, add);
   const mods = activeMods();
   if (mods.length && !bs && add.length === 1) { // e.g. sticky Ctrl + "c"
     send({ t: 'combo', keys: [...mods, add.toLowerCase()] });
@@ -450,6 +452,7 @@ kbd.addEventListener('keydown', (e) => { // hardware / Bluetooth keyboards
     e.preventDefault();
     if (e.shiftKey && (name || mods.length)) mods.push('shift');
     const k = name || e.key.toLowerCase();
+    if (Term.open) return Term.key(k, mods);
     send(mods.length ? { t: 'combo', keys: [...mods, k] } : { t: 'key', k });
   }
 });
@@ -464,7 +467,7 @@ function takeMods() {
   return list;
 }
 function renderMods() {
-  document.querySelectorAll('#modRow button').forEach((b) => {
+  document.querySelectorAll('button[data-mod]').forEach((b) => {
     b.classList.toggle('on', mods[b.dataset.mod] > 0);
     b.classList.toggle('locked', mods[b.dataset.mod] === 2);
   });
@@ -500,6 +503,7 @@ function shortcuts() {
     ['Desktop', mac ? ['f11'] : ['cmd', 'd']], [mac ? 'Spotlight' : 'Start menu', mac ? ['cmd', 'space'] : ['cmd']],
     ['Task view', mac ? ['ctrl', 'up'] : ['cmd', 'tab']], ['Explorer', mac ? ['cmd', 'alt', 'space'] : ['cmd', 'e']],
     ['Task manager', mac ? ['cmd', 'alt', 'esc'] : ['ctrl', 'shift', 'esc']],
+    ...(info.platform === 'linux' ? [['Terminal on PC', ['ctrl', 'alt', 't']]] : []),
     ['Screenshot', mac ? ['cmd', 'shift', '4'] : ['cmd', 'shift', 's']],
   ];
 }
@@ -555,6 +559,7 @@ document.querySelectorAll('#bar button').forEach((b) => {
       else { closeSheets(); resetKbd(); kbd.focus(); }
     } else if (act === 'keys') toggleSheet('#sheetKeys', b);
     else if (act === 'more') toggleSheet('#sheetMore', b);
+    else if (act === 'term') { closeSheets(); Term.show(); }
     else if (act === 'zoom') {
       if (view.z > 1.01) { view.z = 1; applyView(); }
       else zoomAt(2.5, view.ox + cur.x * view.fitW, view.oy + cur.y * view.fitH);
@@ -632,12 +637,15 @@ $('#clipType').addEventListener('click', () => {
   const s = $('#clipText').value; if (!s) return;
   send({ t: 'edit', bs: 0, s }); toast('Typed on PC');
 });
-$('#clipCopy').addEventListener('click', async () => {
-  const ta = $('#clipText');
-  try { await navigator.clipboard.writeText(ta.value); }
-  catch (e) { ta.focus(); ta.select(); document.execCommand('copy'); ta.blur(); }
+async function copyOnPhone(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { // plain http: only the old way works
+    const ta = document.body.appendChild(Object.assign(document.createElement('textarea'), { value: text }));
+    ta.select(); document.execCommand('copy'); ta.remove();
+  }
   toast('Copied on phone');
-});
+}
+$('#clipCopy').addEventListener('click', () => copyOnPhone($('#clipText').value));
 
 // other
 $('#fullBtn').addEventListener('click', () => {
@@ -656,8 +664,10 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
 }
 
-// ------------------------------------------------------------------ start
-setMode(S.mode);
-buildKeys();
-layout();
-connect();
+// Started from terminal.js, the last script on the page.
+function start() {
+  setMode(S.mode);
+  buildKeys();
+  layout();
+  connect();
+}

@@ -7,6 +7,8 @@ Nothing to install on the phone, it all runs in the browser.
 
 - Works on the same Wi-Fi, or from any network with `--remote`
 - Trackpad and direct touch modes, pinch to zoom
+- A real terminal on the phone, readable without zooming (Linux and macOS)
+- Can start by itself after login (Linux)
 - Sends only the parts of the screen that change and adapts to the connection, so it stays usable on slow networks
 - Linux (Wayland and X11), Windows and macOS
 
@@ -63,10 +65,20 @@ The bar at the bottom:
 - **Keys:** Ctrl, Alt, Shift and Win (tap once for the next key, twice to lock), arrows, F1-F12, common shortcuts and
   media keys.
 - **Zoom:** zooms in at the pointer, or back out.
+- **Terminal:** opens a shell on the PC, see below.
 - **More:** picture quality and FPS, screen selection, sending files to the PC, clipboard, locking the PC, full screen.
 
 Turn the phone sideways for a bigger picture. *Add to Home screen* in the browser menu gives you a full-screen,
 app-like shortcut.
+
+### Terminal
+
+**Terminal** opens a shell that runs as your user on the PC, with extra keys for Ctrl, Esc, Tab and the arrows. Swipe to
+scroll. Closing the panel or losing the connection does not stop running commands: open it again and you are back where
+you were. `exit` ends the session, and so does stopping PhoneDesk; start long jobs with
+`systemd-run --user <command>` if they must survive that.
+
+The terminal also works while the PC's screen is locked. Turn it off with `PHONEDESK_TERMINAL=false`.
 
 ## Access from any network
 
@@ -96,6 +108,20 @@ nearby Cloudflare tunnel. If that tunnel fails, it falls back to Funnel and swit
 If the connection is still slow, choose **More ➜ Data saver**. The picture may look blurry while things move; it sharpens
 as soon as they stop.
 
+## Start automatically (Linux)
+
+```
+./autostart.sh install
+```
+
+PhoneDesk then starts after every login and restarts if it crashes. Set `PHONEDESK_REMOTE=true` in `.env` to make the
+link for any network available too. The other commands are `status`, `restart`, `logs` and `remove`; `./start.sh` shows
+your link while the service runs.
+
+After a reboot, someone has to **log in on the PC first**: without a desktop session there is no screen to share.
+Automatic login (GNOME Settings ➜ System ➜ Users) avoids that, but then anyone who switches the PC on gets in without a
+password.
+
 ## Settings
 
 The first start creates `.env` from [`.env.example`](.env.example) with a random key. Edit `.env` and restart PhoneDesk to
@@ -109,6 +135,7 @@ apply changes. The file holds your secret key, so it is ignored by git.
 | `PHONEDESK_HOST` | `--host` | Address to listen on | `0.0.0.0` |
 | `PHONEDESK_PORT` | `--port` | Port to listen on | `8765` |
 | `PHONEDESK_VIEW_ONLY` | `--view-only` | The phone can watch but not control | `false` |
+| `PHONEDESK_TERMINAL` | `--terminal` | The phone can open a terminal | `true` |
 | `PHONEDESK_ALLOW_SLEEP` | `--allow-sleep` | Let the PC lock and sleep by itself (Wayland) | `false` |
 | `PHONEDESK_UPLOAD_DIR` | `--upload-dir` | Where files from the phone are saved | `~/Downloads/PhoneDesk` |
 
@@ -135,6 +162,8 @@ Command line options win over `.env`. To turn a `true` setting off for one run, 
 - [`wayland.py`](wayland.py) handles screen, input and clipboard on Wayland through the RemoteDesktop portal and PipeWire.
   Elsewhere, [mss](https://github.com/BoboTiG/python-mss) captures the screen, and
   [pynput](https://github.com/moses-palmer/pynput) or XTEST (X11) sends the input.
+- [`terminal.py`](terminal.py) runs the shell in a pseudo-terminal; the phone draws it with
+  [xterm.js](https://xtermjs.org) (MIT, included in `static/vendor`).
 - [`static/`](static/) is the phone side: plain HTML, CSS and JavaScript without a build step.
 
 ## License

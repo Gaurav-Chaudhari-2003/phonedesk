@@ -52,11 +52,34 @@ Phone pe koi app install nahi karni: bas browser mein ek link kholo.
 - **⌘ Keys:** Ctrl/Alt/Shift/Win (ek baar tap = agli key ke liye, do baar = lock), Esc, Tab, arrows,
   F1-F12, Copy/Paste/Undo, Alt+Tab, Task Manager, Volume/Play-Pause...
 - **🔍 Zoom:** pointer ke paas zoom / wapas full screen.
+- **💻 Terminal:** PC ka terminal phone pe khulta hai (neeche dekho).
 - **⚙️ More:** picture quality/FPS, screen select (2 monitor ho to), phone ➜ PC file bhejna,
   clipboard sync, PC lock, full screen.
 
 📌 Tip: phone ko **tirchha (landscape)** karo, screen badi dikhegi. Browser menu ➜ *"Add to Home screen"*
 karoge to app jaisa full-screen khulega.
+
+## Terminal
+
+Neeche **💻 Terminal** dabao aur command chalao. Ctrl, Esc, Tab aur arrows ke button saath mein hain, swipe se scroll
+hota hai. Panel band karne ya network katne se chalti command band nahi hoti: dobara kholo, wahin milega. `exit` likhne
+se ya PhoneDesk band hone se session khatam hota hai.
+
+Terminal PC ki screen lock hone pe bhi chalta hai. Band karna ho to `.env` mein `PHONEDESK_TERMINAL=false`.
+(Sirf Linux aur Mac pe.)
+
+## Apne-aap start hona (Linux)
+
+```
+./autostart.sh install
+```
+
+Iske baad PhoneDesk har login pe khud start hoga, aur crash hua to dobara chalega. Kisi bhi network wala link bhi chahiye
+to `.env` mein `PHONEDESK_REMOTE=true` karo. Baaki commands: `status`, `restart`, `logs`, `remove`. Link dekhna ho to
+`./start.sh` chalao.
+
+PC restart hone ke baad **PC pe ek baar login karna padta hai**, tabhi screen milti hai. Automatic login (GNOME Settings
+➜ System ➜ Users) on karoge to iski zaroorat nahi, par phir PC on karne wala koi bhi bina password andar aa jayega.
 
 ## Kisi bhi network se chalana (mobile data, doosra Wi-Fi)
 
@@ -94,6 +117,7 @@ hai. Settings `.env` mein badlo, phir PhoneDesk dobara start karo.
 | `PHONEDESK_REMOTE` | `true` = hamesha kisi bhi network wala link | `false` |
 | `PHONEDESK_HOST` / `PHONEDESK_PORT` | Server ka address aur port | `0.0.0.0` / `8765` |
 | `PHONEDESK_VIEW_ONLY` | `true` = phone sirf dekh sakta hai | `false` |
+| `PHONEDESK_TERMINAL` | `false` = phone se terminal nahi khulega | `true` |
 | `PHONEDESK_ALLOW_SLEEP` | `true` = PC apne-aap lock/sleep ho sakta hai (Wayland) | `false` |
 | `PHONEDESK_UPLOAD_DIR` | Phone se aayi files ka folder | `~/Downloads/PhoneDesk` |
 

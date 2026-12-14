@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0d12">
 <title>PhoneDesk</title>
-<link rel="stylesheet" href="/static/style.css?v=4">
+<link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
 <main id="stage">
@@ -83,10 +83,25 @@
   <button data-act="kbd"><b>⌨️</b><span>Keyboard</span></button>
   <button data-act="keys"><b>⌘</b><span>Keys</span></button>
   <button data-act="zoom" id="btnZoom"><b>🔍</b><span>Zoom</span></button>
+  <button data-act="term" id="btnTerm" hidden><b>💻</b><span>Terminal</span></button>
   <button data-act="more"><b>⚙️</b><span>More</span></button>
 </nav>
 
+<section id="term" hidden>
+  <header>
+    <i id="termDot"></i><b>Terminal</b>
+    <button id="termSmaller" aria-label="Smaller text">A−</button>
+    <button id="termBigger" aria-label="Bigger text">A+</button>
+    <button id="termCopy">Copy</button>
+    <button id="termPaste">Paste</button>
+    <button id="termClose" aria-label="Back to the screen">✕</button>
+  </header>
+  <div id="termBox"></div>
+  <div id="termKeys"></div>
+</section>
+
 <div id="toast"></div>
-<script src="/static/app.js?v=4"></script>
+<script src="/static/app.js?v=5"></script>
+<script src="/static/terminal.js?v=5"></script>
 </body>
 </html>
