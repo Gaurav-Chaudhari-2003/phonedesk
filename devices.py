@@ -28,30 +28,31 @@ class Devices:
         self.path = path
         self.lock = threading.RLock()
         self.items = []
-        self.mtime = None
+        self.seen = None  # the file's content when we last read it; None = there is no file
         self.asked = deque()
         self.load()
 
     def load(self):
-        """Reads the file again when the command line (or the user) changed it."""
+        """Reads the file again when the command line (or the user) changed it. Compares the content:
+        the time stamp of a file can stay the same over quick changes (Windows)."""
         with self.lock:
             try:
-                mtime = self.path.stat().st_mtime_ns
+                raw = self.path.read_bytes()
             except FileNotFoundError:
-                self.items, self.mtime = [], None
+                self.items, self.seen = [], None
                 return
-            if mtime != self.mtime:
-                data = json.loads(self.path.read_text(encoding="utf-8"))
-                self.items = [d for d in data if FIELDS <= d.keys()]
-                self.mtime = mtime
+            if raw != self.seen:
+                self.items = [d for d in json.loads(raw.decode("utf-8")) if FIELDS <= d.keys()]
+                self.seen = raw
 
     def save(self):
         tmp = self.path.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(self.items, fh, indent=1, ensure_ascii=False)
+        raw = json.dumps(self.items, indent=1, ensure_ascii=False).encode("utf-8")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
         os.replace(tmp, self.path)
-        self.mtime = self.path.stat().st_mtime_ns
+        self.seen = raw
 
     def find(self, dev_id):
         with self.lock:
@@ -85,7 +86,7 @@ class Devices:
             full = self._hash(secret)
             dev = next((d for d in self.items if d["hash"] == full), None)
             if dev is None:
-                first = self.mtime is None  # no devices.json yet
+                first = self.seen is None  # no devices.json yet
                 if not first:
                     while self.asked and now - self.asked[0] > 3600:
                         self.asked.popleft()
