@@ -4,6 +4,9 @@
 !.env.example
 .token
 .portal_token
+devices.json
+devices.tmp
+buttons.json
 
 .venv/
 __pycache__/

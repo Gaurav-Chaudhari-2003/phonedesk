@@ -8,7 +8,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0d12">
 <title>PhoneDesk</title>
-<link rel="stylesheet" href="/static/style.css?v=5">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body>
 <main id="stage">
@@ -47,9 +50,12 @@
   </div>
   <label>Pointer speed <output id="speedOut"></output><input type="range" id="speed" min="0.5" max="4" step="0.1"></label>
 
+  <label class="sel">Always sideways (landscape) <input type="checkbox" id="land"></label>
+  <label class="sel">Keep the buttons beside the picture <input type="checkbox" id="pin"></label>
+
   <h3>Picture</h3>
   <label class="sel">Screen <select id="monitor"></select></label>
-  <label>Quality <output id="qualityOut"></output><input type="range" id="quality" min="20" max="90" step="5"></label>
+  <label>Quality <output id="qualityOut"></output><input type="range" id="quality" min="30" max="95" step="5"></label>
   <label>Resolution <output id="scaleOut"></output><input type="range" id="scale" min="0.25" max="1" step="0.05"></label>
   <label>Max FPS <output id="fpsOut"></output><input type="range" id="fps" min="2" max="30" step="1"></label>
   <div class="seg">
@@ -60,6 +66,7 @@
 
   <h3>Files &amp; clipboard</h3>
   <button class="wideBtn" id="uploadBtn">📤 Send files to PC</button>
+  <button class="wideBtn" id="filesBtn">📥 Get files from the PC</button>
   <input type="file" id="fileInput" multiple hidden>
   <div id="uploadProg" hidden><div></div></div>
   <textarea id="clipText" rows="3" placeholder="Text to send, or the PC clipboard appears here"></textarea>
@@ -70,26 +77,58 @@
     <button id="clipCopy">📋 Copy</button>
   </div>
 
+  <h3>Phones that may connect</h3>
+  <div id="phones"></div>
+
   <h3>Other</h3>
   <div class="seg">
     <button id="fullBtn">⛶ Full screen</button>
-    <button id="lockBtn">🔒 Lock PC</button>
     <button id="keyBtn">🔑 Change key</button>
   </div>
 </section>
 
+<button id="handle" aria-label="Show the buttons"><i></i>‹</button>
+<section class="sheet" id="sheetPc" hidden>
+  <h3>This PC</h3>
+  <div id="pcStat"></div>
+  <button class="wideBtn" id="soundBtn">🔈 Play the PC's sound here</button>
+  <h3>My buttons</h3>
+  <div class="grid wide" id="myGrid"></div>
+  <h3>Power</h3>
+  <div class="seg" id="powerSeg">
+    <button data-power="lock">🔒 Lock</button>
+    <button data-power="sleep">🌙 Sleep</button>
+    <button data-power="restart">🔄 Restart</button>
+    <button data-power="shutdown">⏻ Shut down</button>
+  </div>
+  <h3>Open an app</h3>
+  <input type="text" id="appFind" placeholder="Search…" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+  <div class="grid wide" id="appGrid"></div>
+</section>
+
+<section class="sheet" id="sheetFiles" hidden>
+  <div class="phone"><div id="filePath"></div><button id="fileUp">⬆ Up</button></div>
+  <div id="fileList"></div>
+</section>
+
 <nav id="bar">
+  <div id="barTop">
+    <button id="btnMini" aria-label="Hide the buttons">›</button>
+    <button id="btnPin" aria-label="Keep the buttons beside the picture">📌</button>
+  </div>
+  <div id="barStat"><i></i><span></span></div>
   <button data-act="mode" id="btnMode"><b>🖱️</b><span>Trackpad</span></button>
   <button data-act="kbd"><b>⌨️</b><span>Keyboard</span></button>
   <button data-act="keys"><b>⌘</b><span>Keys</span></button>
   <button data-act="zoom" id="btnZoom"><b>🔍</b><span>Zoom</span></button>
   <button data-act="term" id="btnTerm" hidden><b>💻</b><span>Terminal</span></button>
+  <button data-act="pc"><b>⚡</b><span>PC</span></button>
   <button data-act="more"><b>⚙️</b><span>More</span></button>
 </nav>
 
 <section id="term" hidden>
   <header>
-    <i id="termDot"></i><b>Terminal</b>
+    <i id="termDot"></i><div id="termTabs"></div>
     <button id="termSmaller" aria-label="Smaller text">A−</button>
     <button id="termBigger" aria-label="Bigger text">A+</button>
     <button id="termCopy">Copy</button>
@@ -100,8 +139,27 @@
   <div id="termKeys"></div>
 </section>
 
+<section id="gate" hidden>
+  <div>
+    <h2></h2>
+    <p></p>
+    <b id="gateCode"></b>
+    <button id="gateBtn"></button>
+  </div>
+</section>
+
+<section id="dlg" hidden>
+  <form>
+    <h2></h2>
+    <p></p>
+    <input type="text" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+    <div class="seg"><button type="button" id="dlgNo"></button><button type="submit" id="dlgYes"></button></div>
+  </form>
+</section>
+
 <div id="toast"></div>
-<script src="/static/app.js?v=5"></script>
-<script src="/static/terminal.js?v=5"></script>
+<script src="/static/app.js?v=6"></script>
+<script src="/static/pc.js?v=6"></script>
+<script src="/static/terminal.js?v=6"></script>
 </body>
 </html>

@@ -1,0 +1,139 @@
+"""Tests that need no screen: python -m unittest discover tests"""
+import io
+import os
+import struct
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.pop("WAYLAND_DISPLAY", None)  # the tests use a made-up picture on every system
+os.environ["XDG_SESSION_TYPE"] = "x11"
+for name in ("mss", "pynput", "pynput.keyboard", "pynput.mouse"):
+    sys.modules[name] = mock.MagicMock()
+
+import devices  # noqa: E402
+import pc  # noqa: E402
+import server  # noqa: E402
+
+A, B = "a" * 48, "b" * 48
+
+
+class Phones(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "devices.json"
+        self.d = devices.Devices(self.path)
+        self.addCleanup(self.dir.cleanup)
+
+    def test_only_the_first_phone_gets_in_by_itself(self):
+        self.assertEqual(self.d.knock(A, "one", "ip")["status"], devices.ALLOWED)
+        self.assertEqual(self.d.knock(B, "two", "ip")["status"], devices.PENDING)
+        self.assertTrue(self.d.allowed(A))
+        self.assertIsNone(self.d.allowed(B))
+        self.assertIsNone(self.d.allowed(""))
+
+    def test_removing_everyone_does_not_open_the_door_again(self):
+        self.d.remove(self.d.knock(A, "one", "ip")["id"])
+        self.assertEqual(self.d.knock(B, "two", "ip")["status"], devices.PENDING)
+
+    def test_denied_phone_stays_out(self):
+        self.d.knock(A, "one", "ip")
+        self.d.set(self.d.knock(B, "two", "ip")["id"], devices.BLOCKED)
+        self.assertIsNone(self.d.knock(B, "two", "ip"))
+
+    def test_open_requests_are_limited(self):
+        self.d.knock(A, "one", "ip")
+        answers = [self.d.knock(str(n) * 48, "x", "ip") for n in range(5)]
+        self.assertEqual(sum(a is not None for a in answers), devices.MAX_PENDING)
+
+    def test_change_from_the_command_line_is_seen(self):
+        self.d.knock(A, "one", "ip")
+        dev = self.d.knock(B, "two", "ip")
+        devices.Devices(self.path).set(dev["id"], devices.ALLOWED)
+        self.assertTrue(self.d.allowed(B))
+
+    def test_secret_is_not_stored(self):
+        self.d.knock(A, "one", "ip")
+        self.assertNotIn(A, self.path.read_text())
+
+
+class Picture(unittest.TestCase):
+    """Plays the phone: whatever the encoder sends must add up to the picture on the PC."""
+
+    def setUp(self):
+        self.screen = Image.new("RGB", (700, 400), "white")
+        draw = ImageDraw.Draw(self.screen)
+        for y in range(0, 400, 12):
+            draw.text((5, y), "Small text has to stay readable 0123456789" * 2, fill="black")
+        self.phone = None
+        self.stamp = 0
+        patch = mock.patch.object(server, "grab", self.grab)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def grab(self, _idx):
+        self.stamp += 1
+        w, h = self.screen.size
+        return (w, h, w * 4, self.screen.convert("RGBA").tobytes("raw", "BGRA")), self.stamp
+
+    def show(self, data):
+        w, h, n = struct.unpack_from("<HHB", data)
+        if self.phone is None:
+            self.phone = Image.new("RGB", (w, h))
+        at = 5 + 12 * n
+        for i in range(n):
+            x, y, pw, ph, size = struct.unpack_from("<HHHHI", data, 5 + 12 * i)
+            part = Image.open(io.BytesIO(data[at:at + size])).convert("RGB")
+            self.phone.paste(part.resize((pw, ph)), (x, y))
+            at += size
+
+    def test_still_picture_becomes_exact(self):
+        enc = server.Encoder()
+        self.show(enc.update(1, 1.0, 0, 85, True))
+        ImageDraw.Draw(self.screen).rectangle((300, 200, 420, 260), fill="red")
+        self.show(enc.update(1, 1.0, 0, 85, False))
+        self.assertIsNone(enc.update(1, 1.0, 0, 85, False))  # nothing changed
+        self.assertIsNone(enc.sharpen(85, 1e6))  # not settled yet
+        time.sleep(server.SETTLE + 0.05)
+        while data := enc.sharpen(85, 1000):
+            self.show(data)
+        self.assertEqual(self.phone.tobytes(), self.screen.tobytes())
+
+
+class Files(unittest.TestCase):
+    def test_only_visible_files_inside_the_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "home"
+            (root / "docs").mkdir(parents=True)
+            (root / ".ssh").mkdir()
+            (root / ".ssh" / "key").write_text("secret")
+            (root / "docs" / "a.txt").write_text("hello")
+            (Path(tmp) / "outside.txt").write_text("no")
+            with mock.patch.dict(server.CONFIG, files_dir=root):
+                self.assertEqual([i["n"] for i in server.list_folder("")["items"]], ["docs"])
+                self.assertEqual(server.make_ticket("docs/a.txt")["t"], "ticket")
+                for bad in (".ssh/key", "../outside.txt", "docs/../.ssh/key", "docs", "missing"):
+                    self.assertEqual(server.make_ticket(bad)["t"], "error", bad)
+                self.assertIn("error", server.list_folder(".."))
+
+
+class Buttons(unittest.TestCase):
+    def test_add_replace_remove(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b = pc.Buttons(Path(tmp) / "buttons.json")
+            b.add("x", "echo 1")
+            b.add("x", "echo 2")
+            b.add("", "echo 3")
+            self.assertEqual(b.load(), [{"name": "x", "cmd": "echo 2"}])
+            b.remove("x")
+            self.assertEqual(b.load(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

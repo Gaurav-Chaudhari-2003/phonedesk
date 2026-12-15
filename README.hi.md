@@ -21,12 +21,29 @@ Phone pe koi app install nahi karni: bas browser mein ek link kholo.
 4. Terminal mein ek **link aur QR code** dikhega. Phone (usi Wi-Fi pe) se QR scan karo, ho gaya ✅
    (Windows Firewall puchhe to **Private networks** pe *Allow* karo.)
 
-> Link mein ek secret key hai. Ise kisi ko mat dena: jiske paas link hai wo PC chala sakta hai.
+> Link mein ek secret key hai. Ise kisi ko mat dena.
 > Nayi key banani ho to: `python server.py --new-key`
 >
 > Same Wi-Fi wala link encrypted nahi hota (HTTP), isliye use sirf bharose wale Wi-Fi pe chalao.
 
+## Kaunse phone connect ho sakte hain
+
+**Sabse pehla phone** jo link kholta hai, use apne-aap ijazat mil jaati hai, isliye setup ke turant baad apna phone khol
+lo. Uske baad har naye phone ko rukna padta hai: PC pe **Allow / Deny** wala notification aata hai (aur jo phone pehle se
+connected hai us pe bhi). Allow tabhi karna jab naye phone pe wahi 4 number ka code dikhe.
+
+List dekhna ya phone hatana: **More ➜ Phones that may connect**, ya PC pe:
+```
+.venv/bin/python server.py --devices       # list
+.venv/bin/python server.py --allow 1234    # is code wale phone ko ijazat do
+.venv/bin/python server.py --remove ID     # ek phone hatao, ya "all"
+```
+Doosra browser, private tab, ya internet link ki jagah Wi-Fi wala link naya phone maana jaata hai.
+
 ## Phone se kaise chalayein
+
+Page hamesha **tirchha (landscape)** khulta hai, phone seedha pakdo tab bhi. Pehle tap pe full screen ho jaata hai. Seedhe
+phone pe type karte waqt page thodi der ke liye seedha ho jaata hai, taaki keyboard ke saath zyada jagah mile.
 
 **🖱️ Trackpad mode** (default: laptop ke touchpad jaisa)
 | Gesture | Kaam |
@@ -47,22 +64,27 @@ Phone pe koi app install nahi karni: bas browser mein ek link kholo.
 | Daba ke rakho, phir sarkao | Drag |
 | 2 ungli | Zoom & move |
 
-**Neeche wali bar:**
+**Right side wali patti:** **›** se chhupao, chhote **‹** handle se wapas lao. **📌** on ho to patti picture ke bagal mein
+rehti hai; off ho to picture ke upar dikhti hai aur screen chhoote hi khud chhup jaati hai.
 - **⌨️ Keyboard:** phone ka keyboard khulta hai; jo type karoge wo PC pe type hoga (Hindi bhi).
 - **⌘ Keys:** Ctrl/Alt/Shift/Win (ek baar tap = agli key ke liye, do baar = lock), Esc, Tab, arrows,
   F1-F12, Copy/Paste/Undo, Alt+Tab, Task Manager, Volume/Play-Pause...
 - **🔍 Zoom:** pointer ke paas zoom / wapas full screen.
 - **💻 Terminal:** PC ka terminal phone pe khulta hai (neeche dekho).
-- **⚙️ More:** picture quality/FPS, screen select (2 monitor ho to), phone ➜ PC file bhejna,
-  clipboard sync, PC lock, full screen.
+- **⚡ PC:** CPU, memory, temperature, battery; PC ki awaaz phone pe; apne khud ke button; lock, sleep, restart, shut down;
+  koi bhi app kholna.
+- **⚙️ More:** picture quality/FPS, screen select (2 monitor ho to), file bhejna aur PC se file lena,
+  clipboard sync, phones ki list, full screen, "always sideways" on/off.
 
-📌 Tip: phone ko **tirchha (landscape)** karo, screen badi dikhegi. Browser menu ➜ *"Add to Home screen"*
+**Apne button:** **PC ➜ ＋ Add** mein koi bhi command daalo, phir ek tap se chalegi. Hatane ke liye button daba ke rakho.
+
+📌 Tip: Browser menu ➜ *"Add to Home screen"*
 karoge to app jaisa full-screen khulega.
 
 ## Terminal
 
-Neeche **💻 Terminal** dabao aur command chalao. Ctrl, Esc, Tab aur arrows ke button saath mein hain, swipe se scroll
-hota hai. Panel band karne ya network katne se chalti command band nahi hoti: dobara kholo, wahin milega. `exit` likhne
+Patti mein **💻 Terminal** dabao aur command chalao. Ctrl, Esc, Tab aur arrows ke button saath mein hain, swipe se scroll
+hota hai. **+** se aur terminal khulte hain (6 tak). Panel band karne ya network katne se chalti command band nahi hoti: dobara kholo, wahin milega. `exit` likhne
 se ya PhoneDesk band hone se session khatam hota hai.
 
 Terminal PC ki screen lock hone pe bhi chalta hai. Band karna ho to `.env` mein `PHONEDESK_TERMINAL=false`.
@@ -95,8 +117,8 @@ Tailscale Funnel permanent link deta hai, par uske server door hain. Isliye page
 paas wale Cloudflare raaste se chalta hai (ping kam). Wo raasta toot jaye to phone khud Funnel pe aa jaata hai aur baad
 mein wapas tez raaste pe. Sirf `cloudflared` ho to bhi chalega, bas link har baar badlega.
 
-- Jab tak PhoneDesk `--remote` ke saath chal raha hai, **link internet pe khula hai**. Suraksha sirf secret key
-  (`#k=...`) se hai, isliye link kisi ko mat dena. Kaam khatam to `Ctrl+C`.
+- Jab tak PhoneDesk `--remote` ke saath chal raha hai, **link internet pe khula hai**. Suraksha secret key
+  (`#k=...`) aur allowed phones ki list se hai, isliye link kisi ko mat dena. Kaam khatam to `Ctrl+C`.
 - Link leak ho jaye to `./start.sh --remote --new-key` (phir naya QR scan karna padega).
 - Router mein port-forwarding mat karna: unsafe hai.
 
@@ -118,8 +140,10 @@ hai. Settings `.env` mein badlo, phir PhoneDesk dobara start karo.
 | `PHONEDESK_HOST` / `PHONEDESK_PORT` | Server ka address aur port | `0.0.0.0` / `8765` |
 | `PHONEDESK_VIEW_ONLY` | `true` = phone sirf dekh sakta hai | `false` |
 | `PHONEDESK_TERMINAL` | `false` = phone se terminal nahi khulega | `true` |
+| `PHONEDESK_NOTIFY` | Phone connect hone pe PC pe notification | `true` |
 | `PHONEDESK_ALLOW_SLEEP` | `true` = PC apne-aap lock/sleep ho sakta hai (Wayland) | `false` |
 | `PHONEDESK_UPLOAD_DIR` | Phone se aayi files ka folder | `~/Downloads/PhoneDesk` |
+| `PHONEDESK_FILES_DIR` | Phone is folder se files le sakta hai (chhupi files nahi) | home folder |
 
 > `.env` mein tumhari secret key hoti hai: ise kabhi commit ya share mat karna. (`.gitignore` mein pehle se hai.)
 
@@ -151,10 +175,12 @@ python server.py --upload-dir D:\Phone   # phone se aayi files yahan save hongi
 - **Linux (X11):** clipboard ke liye `xclip` install karo.
 - **Windows:** "Run as administrator" waali windows (UAC popup, Task Manager) control karni hon to server
   bhi administrator se chalao. Lock screen / Ctrl+Alt+Del pe control nahi hota (Windows ki security).
-- Phone se audio (PC ki awaaz) abhi nahi aati.
+- PC ki awaaz aur smooth video sirf tab chalte hain jab PC pe Linux ho.
+- Band ya sleep mein pade PC ko phone se on nahi kar sakte.
 
 ## Ye kaise kaam karta hai
-`server.py` (aiohttp) screen ko `mss` se (Wayland pe `wayland.py`: portal + PipeWire se) capture karta hai, badle hue hisson ki JPEG WebSocket pe bhejta hai.
+`server.py` (aiohttp) screen ko `mss` se (Wayland pe `wayland.py`: portal + PipeWire se) capture karta hai, badle hue hisse WebSocket pe bhejta hai: turant JPEG,
+aur rukte hi bilkul saaf WebP. Bada hissa hil raha ho to VP8 video (`media.py`).
 Phone har update ka jawab deta hai; usse speed naap ke utna hi bheja jaata hai jitna network sambhal sake, isliye
 lag jama nahi hota. Phone se aaye touch/keys ko `pynput` (Windows/Mac), portal (Wayland) ya XTEST (X11) se PC ke asli
 mouse-keyboard events bana deta hai. Phone wala hissa `static/` mein simple HTML/JS hai.

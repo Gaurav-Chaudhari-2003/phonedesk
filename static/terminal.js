@@ -8,6 +8,7 @@ const Term = {
   x: null, // xterm.js instance
   fit: null,
   replaying: false,
+  tab: 1,
   size: parseInt(localStorage.getItem('pd_term_size') || '13', 10),
 
   async show() {
@@ -69,20 +70,25 @@ const Term = {
   },
 
   connect() {
-    if (this.ws && this.ws.readyState <= 1) return;
+    if (!this.x || (this.ws && this.ws.readyState <= 1)) return;
     // same route (fast or slow) as the screen connection uses right now
     const base = ws && ws.readyState === 1 ? new URL(ws.url).origin : location.origin.replace(/^http/, 'ws');
     const sock = this.ws = new WebSocket(base + '/term');
     sock.binaryType = 'arraybuffer';
-    sock.onopen = () => {
-      sock.send(JSON.stringify({ t: 'auth', k: token }));
+    sock.onopen = async () => {
+      sock.send(JSON.stringify({ ...await hello(), tab: this.tab }));
       $('#termDot').classList.add('on');
       this.sendSize();
     };
     sock.onmessage = (e) => {
       if (typeof e.data === 'string') {
-        const t = JSON.parse(e.data).t;
-        if (t === 'exit') { this.x.reset(); this.hide(); toast('Terminal closed'); }
+        const m = JSON.parse(e.data), t = m.t;
+        if (t === 'tabs') this.showTabs(m.list);
+        else if (t === 'exit') {
+          const other = this.tabs.find((n) => n !== this.tab);
+          if (other) this.go(other);
+          else { this.x.reset(); this.hide(); toast('Terminal closed'); }
+        }
         else if (t === 'off') { this.hide(); toast('The terminal is turned off on the PC'); }
         return;
       }
@@ -97,8 +103,34 @@ const Term = {
     sock.onclose = (e) => {
       if (this.ws !== sock) return;
       $('#termDot').classList.remove('on');
-      if (this.open && e.code !== 4403) setTimeout(() => { if (this.open) this.connect(); }, 1500);
+      if (this.open && e.code !== 4403 && e.code !== 4404) setTimeout(() => { if (this.open) this.connect(); }, 1500);
     };
+  },
+
+  // ---- tabs: every tab is a shell of its own that keeps running on the PC
+  tabs: [],
+  showTabs(list) {
+    this.tabs = list;
+    const row = $('#termTabs');
+    row.innerHTML = '';
+    for (const n of list) {
+      const b = row.appendChild(btn(n === this.tab ? `${n} ✕` : `${n}`, async () => {
+        if (n !== this.tab) this.go(n);
+        else if (await ask({ title: `Close terminal ${n}?`, text: 'Programs that run in it are stopped.', ok: 'Close' })) this.send({ t: 'end' });
+      }));
+      b.classList.toggle('on', n === this.tab);
+    }
+    const free = [1, 2, 3, 4, 5, 6].find((n) => !list.includes(n));
+    if (free) row.appendChild(btn('+', () => this.go(free)));
+  },
+  go(tab) {
+    this.tab = tab;
+    const old = this.ws;
+    this.ws = null;
+    if (old) old.close();
+    this.x.reset();
+    this.connect();
+    this.focus();
   },
 
   reroute() { // the screen connection moved to another address: follow it
@@ -133,11 +165,11 @@ const Term = {
   // ---- touch: swipe scrolls, tap opens the keyboard
   touch(box) {
     let y = 0, rest = 0, moved = false;
-    box.addEventListener('touchstart', (e) => { y = e.touches[0].clientY; rest = 0; moved = false; }, { passive: true });
+    box.addEventListener('touchstart', (e) => { y = point(e.touches[0]).y; rest = 0; moved = false; }, { passive: true });
     box.addEventListener('touchmove', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const now = e.touches[0].clientY, row = box.clientHeight / this.x.rows;
+      const now = point(e.touches[0]).y, row = box.clientHeight / this.x.rows;
       rest += y - now;
       y = now;
       if (Math.abs(rest) > 8) moved = true;

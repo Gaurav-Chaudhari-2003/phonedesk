@@ -13,24 +13,44 @@ if (linkKey) {
   localStorage.setItem('pd_key', token);
   history.replaceState(null, '', location.pathname); // keep the key out of the address bar
 }
-function askKey() {
-  const k = prompt('Enter the access key shown on the PC (the part after k= in the link):', token);
-  if (k !== null) { token = keyIn(k) || k.trim(); localStorage.setItem('pd_key', token); }
+async function askKey() {
+  const k = await ask({ title: 'Access key', text: 'Enter the key shown on the PC: the part after k= in the link, or the whole link.',
+    ok: 'Save', input: token });
+  if (k) { token = keyIn(k) || k.trim(); localStorage.setItem('pd_key', token); }
 }
-if (!token) askKey();
+
+// This browser's own secret. The PC remembers it once somebody allowed this phone there.
+let me = localStorage.getItem('pd_device');
+if (!me) {
+  me = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem('pd_device', me);
+}
+const hello = async () => ({ t: 'auth', k: token, d: me, name: await phoneName });
+const phoneName = (async () => { // only so that people recognise it in the list on the PC
+  const ua = navigator.userAgent;
+  const has = (list) => list.find(([, re]) => re.test(ua)) || ['Phone'];
+  const [app] = has([['Firefox', /Firefox|FxiOS/], ['Samsung Internet', /SamsungBrowser/], ['Edge', /Edg/], ['Opera', /OPR/],
+    ['Chrome', /Chrome|CriOS/], ['Safari', /Safari/], ['Browser', /./]]);
+  const [os] = has([['iPhone', /iPhone/], ['iPad', /iPad/], ['Android', /Android/], ['Windows', /Windows/], ['Mac', /Macintosh/], ['Linux', /Linux/]]);
+  let model = '';
+  try { model = (await navigator.userAgentData.getHighEntropyValues(['model'])).model; } catch (e) { /* not in this browser */ }
+  return `${model || os} · ${app}`;
+})();
 
 // ------------------------------------------------------------------ settings
 const PRESETS = {
-  saver: { quality: 40, scale: 0.4, fps: 8 },
-  balanced: { quality: 60, scale: 0.6, fps: 15 },
-  sharp: { quality: 80, scale: 1, fps: 20 },
+  saver: { quality: 60, scale: 0.6, fps: 8 },
+  balanced: { quality: 85, scale: 1, fps: 20 },
+  sharp: { quality: 95, scale: 1, fps: 30 },
 };
-const S = Object.assign({ mode: 'trackpad', speed: 1.6, monitor: 1 }, PRESETS.balanced,
+const S = Object.assign({ mode: 'trackpad', speed: 1.6, monitor: 1, land: true, pin: true, v: 1 }, PRESETS.balanced,
   JSON.parse(localStorage.getItem('pd_settings') || '{}'));
+if (S.v < 2) Object.assign(S, PRESETS.balanced, { v: 2 }); // older versions saved a blurry picture as the default
 const saveS = () => localStorage.setItem('pd_settings', JSON.stringify(S));
 
 // ------------------------------------------------------------------ connection
 let ws = null, info = { platform: 'win', monitors: [], viewOnly: false };
+let allowed = false;        // the PC accepted this phone on the current connection
 let frameW = 0, frameH = 0;
 let waiting = '';           // why the PC has no picture right now
 let drawing = Promise.resolve(); // frames are drawn strictly one after another
@@ -38,7 +58,7 @@ const cur = { x: 0.5, y: 0.5, vis: false };
 const stats = { bytes: 0, frames: 0, rtt: 0 };
 
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
-function sendCfg() { send({ t: 'cfg', quality: S.quality, scale: S.scale, fps: S.fps, monitor: S.monitor }); }
+function sendCfg() { send({ t: 'cfg', quality: S.quality, scale: S.scale, fps: S.fps, monitor: S.monitor, video: canVideo }); }
 
 // The permanent link (*.ts.net) goes through far-away servers. The PC also has a nearby address that
 // changes on every start: ask for it and run the live connection over that one.
@@ -61,23 +81,119 @@ async function connect() {
   let opened = false;
   ws = new WebSocket((fast || location.origin).replace(/^http/, 'ws') + '/ws');
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { opened = true; if (fast) fastFails = 0; $('#dot').classList.add('on'); send({ t: 'auth', k: token }); sendCfg(); if (Term.open) { send({ t: 'pause', on: true }); Term.reroute(); } };
+  ws.onopen = async () => { opened = true; if (fast) fastFails = 0; send(await hello()); };
   ws.onmessage = onMessage;
   ws.onclose = (e) => {
     if (fast && !opened && ++fastFails >= 2) { fastFails = 0; fastRest = Date.now() + 45000; } // use the slow route for a while
-    $('#dot').classList.remove('on');
+    allowed = false;
+    document.body.classList.remove('online');
     waiting = '';
     $('#stat').textContent = 'Disconnected, retrying…';
-    if (e.code === 4403) { $('#stat').textContent = 'Wrong access key'; askKey(); }
+    $('#barStat span').textContent = '–';
+    if (e.code === 4403) { $('#stat').textContent = 'Wrong access key'; askKey().then(connect); return; }
+    if (e.code === 4404) {
+      gate('This phone is not allowed', 'Nobody allowed it on the PC in time, it was denied, or it was removed.\n'
+        + 'A denied phone can be allowed again in the list of phones.', '', 'Ask again');
+      return;
+    }
     setTimeout(connect, 1500);
   };
+}
+
+function onAllowed(m) {
+  allowed = true;
+  gate();
+  document.body.classList.add('online');
+  info.terminal = m.terminal;
+  $('#btnTerm').hidden = !m.terminal;
+  $('#soundBtn').hidden = !m.sound;
+  sendCfg();
+  if (Term.open) { send({ t: 'pause', on: true }); Term.reroute(); Term.connect(); }
+}
+
+// Full-page message while this phone may not see the PC.
+function gate(title, text, code, button) {
+  $('#gate').hidden = !title;
+  if (!title) return;
+  $('#gate h2').textContent = title;
+  $('#gate p').textContent = text;
+  $('#gateCode').textContent = code || '';
+  $('#gateBtn').hidden = !button;
+  $('#gateBtn').textContent = button || '';
+}
+$('#gateBtn').addEventListener('click', () => { gate('Asking the PC…', '', '', ''); connect(); });
+
+// ------------------------------------------------------------------ phones that may connect
+let phones = { me: '', items: [] }, askedFor = '';
+const ago = (sec) => {
+  const s = Math.max(0, Date.now() / 1000 - sec);
+  return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+};
+function onDevices(m) {
+  phones = m;
+  const box = $('#phones');
+  box.innerHTML = '';
+  for (const d of m.items) {
+    const row = document.createElement('div'), txt = document.createElement('div'), sub = document.createElement('small');
+    row.className = 'phone';
+    txt.textContent = d.name + (d.id === m.me ? ' (this phone)' : '');
+    sub.textContent = { pending: `waiting, code ${d.code}`, blocked: 'denied' }[d.status] || (d.online ? '🟢 connected' : ago(d.seen));
+    sub.textContent += ` · ${d.ip}`;
+    txt.appendChild(sub);
+    row.appendChild(txt);
+    if (d.status !== 'allowed') row.appendChild(btn('Allow', () => send({ t: 'device', id: d.id, do: 'allow' })));
+    row.appendChild(btn('Remove', async () => {
+      const text = d.id === m.me ? 'This phone loses its access now and has to be allowed again.' : 'It is disconnected now and has to be allowed again.';
+      if (await ask({ title: `Remove ${d.name}?`, text, ok: 'Remove' })) send({ t: 'device', id: d.id, do: 'remove' });
+    }));
+    box.appendChild(row);
+  }
+  askAboutNewPhone();
+}
+async function askAboutNewPhone() {
+  const waitingPhone = phones.items.find((d) => d.status === 'pending');
+  if (askedFor && !phones.items.some((d) => d.id === askedFor && d.status === 'pending')) closeAsk(); // answered elsewhere
+  if (!waitingPhone || askedFor === waitingPhone.id) return;
+  const { id, name, ip, code } = waitingPhone;
+  askedFor = id;
+  buzz(60);
+  const yes = await ask({ title: 'Allow a new phone?', ok: 'Allow', cancel: 'Deny',
+    text: `${name} (${ip}) wants to see and control the PC.\nAllow it only if that phone shows the code ${code}.` });
+  if (yes !== undefined) send({ t: 'device', id, do: yes ? 'allow' : 'block' });
+}
+
+// Own dialogs: the browser's would end full screen, and could not be turned sideways.
+// Result: true / false, or the text / null with an input, or undefined when closed by the page.
+let closeAsk = () => {};
+function ask({ title, text = '', ok = 'OK', cancel = 'Cancel', input }) {
+  closeAsk();
+  const box = $('#dlg'), field = $('#dlg input'), typed = input !== undefined;
+  $('#dlg h2').textContent = title;
+  $('#dlg p').textContent = text;
+  $('#dlgYes').textContent = ok;
+  $('#dlgNo').textContent = cancel;
+  field.hidden = !typed;
+  field.value = typed ? input : '';
+  box.hidden = false;
+  if (typed) field.focus();
+  return new Promise((done) => {
+    const end = (v) => { box.hidden = true; field.blur(); closeAsk = () => {}; done(v); };
+    closeAsk = () => end(undefined);
+    $('#dlg form').onsubmit = (e) => { e.preventDefault(); end(typed ? field.value : true); };
+    $('#dlgNo').onclick = () => end(typed ? null : false);
+  });
 }
 
 function onMessage(e) {
   if (typeof e.data === 'string') {
     const m = JSON.parse(e.data);
     if (m.t === 'hello') { setWaiting(''); onHello(m); }
-    else if (m.t === 'features') { info.terminal = m.terminal; $('#btnTerm').hidden = !m.terminal; }
+    else if (m.t === 'features') onAllowed(m);
+    else if (m.t === 'devices') onDevices(m);
+    else if (onPc[m.t]) onPc[m.t](m); // pc.js
+    else if (m.t === 'pending') {
+      gate('Waiting for the PC', 'This phone is new. Press "Allow" in the notification on the PC, or on a phone that is already connected.\nIt shows the same code:', m.code);
+    }
     else if (m.t === 'wait') setWaiting(m.text);
     else if (m.t === 'pong') stats.rtt = Math.round(performance.now() - m.ts);
     else if (m.t === 'clip') { $('#clipText').value = m.text; toast('Got the PC clipboard'); }
@@ -91,13 +207,13 @@ function onMessage(e) {
     cur.y = dv.getUint16(3, true) / 65535;
     placeCursor();
   }
-  if (flags & 4) {
+  if (flags & 12) {
     stats.bytes += buf.byteLength; stats.frames++;
-    drawing = drawing.then(() => drawFrame(buf));
+    drawing = drawing.then(() => (flags & 8 ? drawVideo(buf) : drawFrame(buf)));
   }
 }
 
-// Update: picture width, height, number of parts, then x, y, w, h, size of each part, then the JPEGs.
+// Update: picture width, height, number of parts, then x, y, w, h, size of each part, then the pictures.
 async function drawFrame(buf) {
   try {
     const dv = new DataView(buf), W = dv.getUint16(5, true), H = dv.getUint16(7, true), n = dv.getUint8(9);
@@ -106,11 +222,11 @@ async function drawFrame(buf) {
       const size = dv.getUint32(p + 8, true);
       parts.push({ x: dv.getUint16(p, true), y: dv.getUint16(p + 2, true),
         w: dv.getUint16(p + 4, true), h: dv.getUint16(p + 6, true), // the JPEG may be smaller than this
-        bmp: createImageBitmap(new Blob([new Uint8Array(buf, at, size)], { type: 'image/jpeg' })) });
+        bmp: createImageBitmap(new Blob([new Uint8Array(buf, at, size)]) /* JPEG or WebP */) });
       at += size;
     }
     const bmps = await Promise.all(parts.map((q) => q.bmp));
-    if (W !== frameW || H !== frameH) { frameW = cv.width = W; frameH = cv.height = H; layout(); }
+    setFrameSize(W, H);
     bmps.forEach((bmp, i) => {
       const q = parts[i];
       ctx.drawImage(bmp, q.x, q.y, q.w, q.h);
@@ -118,6 +234,47 @@ async function drawFrame(buf) {
     });
   } catch (err) { console.warn('bad frame', err); }
   send({ t: 'ack' }); // tells the PC there is room for another update
+}
+
+function setFrameSize(W, H) {
+  if (W !== frameW || H !== frameH) { frameW = cv.width = W; frameH = cv.height = H; layout(); }
+}
+
+// While large areas move the PC sends VP8 video instead: picture width, height, number of areas, then
+// left, top, right, bottom of each area that changed, 1 for the first frame of a new video, the frame.
+let canVideo = false, decoder = null, onDecoded = null, videoFails = 0;
+const videoChecked = (async () => {
+  try { canVideo = (await VideoDecoder.isConfigSupported({ codec: 'vp8' })).supported; } catch (e) { /* pictures only */ }
+})();
+async function drawVideo(buf) {
+  let frame;
+  try {
+    const dv = new DataView(buf), W = dv.getUint16(5, true), H = dv.getUint16(7, true), n = dv.getUint8(9), at = 10 + 8 * n;
+    const key = dv.getUint8(at) === 1;
+    if (key) {
+      if (decoder && decoder.state !== 'closed') decoder.close();
+      decoder = new VideoDecoder({ output: (f) => { if (onDecoded) onDecoded(f); else f.close(); }, error: (e) => { if (onDecoded) onDecoded(null); console.warn(e); } });
+      decoder.configure({ codec: 'vp8', codedWidth: W, codedHeight: H, optimizeForLatency: true });
+    }
+    frame = await new Promise((done) => {
+      const timer = setTimeout(() => done(null), 2000);
+      onDecoded = (f) => { clearTimeout(timer); onDecoded = null; done(f); };
+      decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: performance.now() * 1000, data: new Uint8Array(buf, at + 1) }));
+    });
+    if (!frame) throw new Error('no picture from the video decoder');
+    setFrameSize(W, H);
+    for (let i = 0, p = 10; i < n; i++, p += 8) {
+      const [x0, y0, x1, y1] = [0, 2, 4, 6].map((k) => dv.getUint16(p + k, true));
+      ctx.drawImage(frame, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+    }
+  } catch (err) { // start over with a full picture; after the second time without video
+    console.warn('bad video', err);
+    onDecoded = null;
+    if (++videoFails > 1) canVideo = false;
+    sendCfg();
+  }
+  if (frame) frame.close();
+  send({ t: 'ack' });
 }
 
 function setWaiting(text) {
@@ -145,8 +302,9 @@ function onHello(m) {
 }
 
 setInterval(() => {
-  send({ t: 'ping', ts: performance.now() });
-  if (ws && ws.readyState === 1) {
+  if (allowed) send({ t: 'ping', ts: performance.now() });
+  if (allowed) {
+    $('#barStat span').textContent = `${stats.rtt} ms`;
     $('#stat').textContent = `${info.host || ''} · ${stats.frames} fps · ${Math.round(stats.bytes / 1024)} KB/s · ${stats.rtt} ms`;
   }
   stats.frames = 0; stats.bytes = 0;
@@ -156,8 +314,8 @@ setInterval(() => {
 const view = { z: 1, ox: 0, oy: 0, fitW: 1, fitH: 1, W: 1, H: 1, L: 0, T: 0 };
 
 function layout() {
-  const r = stage.getBoundingClientRect();
-  Object.assign(view, { W: r.width, H: r.height, L: r.left, T: r.top });
+  // not getBoundingClientRect(): the page may be turned sideways
+  Object.assign(view, { W: stage.offsetWidth, H: stage.offsetHeight, L: stage.offsetLeft, T: stage.offsetTop });
   if (!frameW) return;
   const a = frameW / frameH;
   view.fitW = Math.min(view.W, view.H * a);
@@ -203,14 +361,91 @@ function zoomAt(z, sx, sy) { // sx, sy: stage point that stays put
   applyView();
 }
 
-window.addEventListener('resize', layout);
-if (window.visualViewport) { // keep the screen above the on-screen keyboard
-  visualViewport.addEventListener('resize', () => {
-    document.body.style.bottom = 'auto';
-    document.body.style.height = visualViewport.height + 'px';
-    layout();
-  });
+// ------------------------------------------------------------------ sideways (landscape) and the button strip
+// A phone held upright gets the whole page turned by 90°, so it also works with rotation locked.
+// Full screen can really switch to landscape; that happens with the first tap, where browsers allow it.
+const isTouch = matchMedia('(pointer: coarse)').matches;
+let rot = false, mini = false, kbOpen = false, kbSeen = false, focusedAt = 0, zoomBefore = 0; // zoomBefore: 0 = not zoomed for typing
+const typing = () => document.activeElement && document.activeElement.matches('textarea, input[type=text]');
+
+function arrange() {
+  const vv = window.visualViewport, vw = innerWidth, vh = vv && Math.abs(vv.scale - 1) < 0.01 ? Math.round(vv.height) : innerHeight;
+  const upright = screen.orientation ? screen.orientation.type.startsWith('portrait') : screen.height > screen.width;
+  const whole = upright ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  kbOpen = isTouch && typing() && vh < 0.68 * whole; // the phone keyboard covers the rest
+  if (kbOpen) kbSeen = true;
+  else if (kbSeen && typing() && performance.now() - focusedAt > 900) { document.activeElement.blur(); return; } // closed with "back"
+  // Typing happens upright: there the keyboard leaves more room than in a turned page.
+  const starting = typing() && performance.now() - focusedAt < 900;
+  rot = S.land && isTouch && upright && !kbOpen && !starting;
+  const w = rot ? vh : vw, h = rot ? vw : vh, b = document.body;
+  b.style.width = w + 'px';
+  b.style.height = h + 'px';
+  b.style.transform = rot ? `translateX(${vw}px) rotate(90deg)` : '';
+  b.classList.toggle('rot', rot);
+  b.classList.toggle('wide', rot || !(isTouch ? upright : vh > vw));
+  b.classList.toggle('float', !S.pin);
+  b.classList.toggle('mini', mini);
+  b.classList.toggle('typing', kbOpen);
+  $('#btnPin').classList.toggle('on', S.pin);
+  $('#pin').checked = S.pin;
+  $('#land').checked = S.land;
+  layout();
+  if (kbOpen && !zoomBefore) { // make small text readable while typing
+    zoomBefore = view.z;
+    const need = 0.62 / (view.fitW / monW());
+    if (frameW && need > view.z) { zoomAt(need, view.ox + cur.x * view.fitW * view.z, view.oy + cur.y * view.fitH * view.z); followCursor(); }
+  } else if (!kbOpen && zoomBefore) { view.z = zoomBefore; zoomBefore = 0; applyView(); }
 }
+window.addEventListener('resize', arrange);
+if (window.visualViewport) visualViewport.addEventListener('resize', arrange);
+if (screen.orientation) screen.orientation.addEventListener('change', arrange);
+document.addEventListener('focusin', () => { if (typing()) { focusedAt = performance.now(); kbSeen = false; arrange(); setTimeout(arrange, 950); } });
+document.addEventListener('focusout', () => setTimeout(arrange, 50));
+
+const point = (t) => (rot ? { x: t.clientY, y: innerWidth - t.clientX } : { x: t.clientX, y: t.clientY });
+
+async function goFull() {
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (S.land) await screen.orientation.lock('landscape');
+  } catch (e) { return !!document.fullscreenElement; } // iPhone: no full screen, the page stays turned instead
+  return true;
+}
+function firstTap(e) {
+  if (e.target.closest && e.target.closest('[data-act="kbd"], #fullBtn, #gate, #dlg, input, textarea')) return;
+  removeEventListener('touchend', firstTap, true);
+  if (S.land && document.fullscreenEnabled && !document.fullscreenElement) goFull();
+}
+if (isTouch && !matchMedia('(display-mode: fullscreen)').matches) addEventListener('touchend', firstTap, true);
+
+// Browsers do not scroll panels of a turned page with the finger, so do that here too.
+let pan = null;
+addEventListener('touchstart', (e) => {
+  const el = rot && e.touches.length === 1 && !e.target.closest('input[type=range]') && e.target.closest('.sheet, #termKeys, #bar, .list');
+  pan = el ? { el, ...point(e.touches[0]), t: e.timeStamp, vx: 0, vy: 0, on: false } : null;
+}, { passive: true });
+addEventListener('touchmove', (e) => {
+  if (!pan) return;
+  const p = point(e.touches[0]), dx = pan.x - p.x, dy = pan.y - p.y, dt = Math.max(1, e.timeStamp - pan.t);
+  if (!pan.on && Math.hypot(dx, dy) < 8) return;
+  e.preventDefault();
+  pan.el.scrollBy(dx, dy);
+  Object.assign(pan, p, { t: e.timeStamp, on: true, vx: 0.6 * pan.vx + 0.4 * dx / dt, vy: 0.6 * pan.vy + 0.4 * dy / dt });
+}, { passive: false });
+addEventListener('touchend', (e) => {
+  const m = pan;
+  if (!m || !m.on || e.timeStamp - m.t > 60) return;
+  const coast = () => { // keeps rolling for a moment, like everywhere else on the phone
+    if (pan !== m || Math.hypot(m.vx, m.vy) < 0.03) return;
+    m.el.scrollBy(m.vx * 16, m.vy * 16); m.vx *= 0.95; m.vy *= 0.95;
+    requestAnimationFrame(coast);
+  };
+  coast();
+});
+
+function setPin(on) { S.pin = on; mini = false; saveS(); arrange(); }
+function setMini(on) { mini = on; if (on) closeSheets(); arrange(); }
 
 // ------------------------------------------------------------------ touch gestures
 const TAP_MS = 280, TAP_PX = 10, HOLD_MS = 450, SCROLL_STEP = 28;
@@ -238,7 +473,7 @@ function sendAt(o) { // button event at the pointer position the user sees
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const touchList = (e) => Array.from(e.touches, (t) => ({ x: t.clientX, y: t.clientY }));
+const touchList = (e) => Array.from(e.touches, point);
 const buzz = (ms = 15) => navigator.vibrate && navigator.vibrate(ms);
 const monW = () => (info.monitors[S.monitor] || { w: 1920 }).w;
 const monH = () => (info.monitors[S.monitor] || { h: 1080 }).h;
@@ -252,6 +487,7 @@ function onTouchStart(e) {
   e.preventDefault();
   closeSheets();
   hideHint();
+  if (!S.pin && !mini && document.body.classList.contains('wide')) setMini(true); // a floating strip makes room
   const p = touchList(e), now = performance.now();
   if (p.length === 1 && !g) {
     g = { kind: 'one', start: now, x0: p[0].x, y0: p[0].y, lx: p[0].x, ly: p[0].y, lt: now,
@@ -383,16 +619,16 @@ function leftTap(x, y, now) {
 // Mouse wheel / clicks when opened from a laptop or tablet with a mouse
 stage.addEventListener('wheel', (e) => { e.preventDefault(); send({ t: 'scroll', dx: 0, dy: e.deltaY > 0 ? -1 : 1 }); }, { passive: false });
 stage.addEventListener('mousedown', (e) => {
-  const n = toNorm(e.clientX, e.clientY);
+  const p = point(e), n = toNorm(p.x, p.y);
   send({ t: 'down', b: ['left', 'middle', 'right'][e.button] || 'left', x: n.x, y: n.y });
 });
 stage.addEventListener('mouseup', (e) => {
-  const n = toNorm(e.clientX, e.clientY);
+  const p = point(e), n = toNorm(p.x, p.y);
   send({ t: 'up', b: ['left', 'middle', 'right'][e.button] || 'left', x: n.x, y: n.y });
 });
 stage.addEventListener('mousemove', (e) => {
   if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
-  const n = toNorm(e.clientX, e.clientY);
+  const p = point(e), n = toNorm(p.x, p.y);
   send({ t: 'move', x: n.x, y: n.y });
 });
 stage.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -528,14 +764,14 @@ function buildKeys() {
   renderMods();
 }
 
-// ------------------------------------------------------------------ bottom bar & sheets
+// ------------------------------------------------------------------ button strip & sheets
 function noFocusSteal(el) { // tapping a button must not close the phone keyboard
   el.addEventListener('mousedown', (e) => e.preventDefault());
   el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') e.preventDefault(); });
 }
 function closeSheets() {
   document.querySelectorAll('.sheet').forEach((s) => { s.hidden = true; });
-  document.querySelectorAll('#bar button[data-act="keys"],#bar button[data-act="more"]').forEach((b) => b.classList.remove('on'));
+  document.querySelectorAll('#bar button[data-act="keys"],#bar button[data-act="pc"],#bar button[data-act="more"]').forEach((b) => b.classList.remove('on'));
 }
 function toggleSheet(id, barBtn) {
   const el = $(id), open = el.hidden;
@@ -549,7 +785,17 @@ function setMode(m) {
   document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
   showHint();
 }
-document.querySelectorAll('#bar button').forEach((b) => {
+[['#btnMini', () => setMini(true)], ['#handle', () => setMini(false)], ['#btnPin', () => {
+  setPin(!S.pin);
+  toast(S.pin ? 'Buttons stay beside the picture' : 'Buttons hide when you touch the picture');
+}]].forEach(([id, fn]) => { noFocusSteal($(id)); $(id).addEventListener('click', fn); });
+$('#pin').addEventListener('change', (e) => setPin(e.target.checked));
+$('#land').addEventListener('change', (e) => {
+  S.land = e.target.checked; saveS();
+  if (!S.land && screen.orientation && document.fullscreenElement) screen.orientation.unlock();
+  arrange();
+});
+document.querySelectorAll('#bar button[data-act]').forEach((b) => {
   noFocusSteal(b);
   b.addEventListener('click', () => {
     const act = b.dataset.act;
@@ -559,6 +805,7 @@ document.querySelectorAll('#bar button').forEach((b) => {
       else { closeSheets(); resetKbd(); kbd.focus(); }
     } else if (act === 'keys') toggleSheet('#sheetKeys', b);
     else if (act === 'more') toggleSheet('#sheetMore', b);
+    else if (act === 'pc') { toggleSheet('#sheetPc', b); refreshPc(); }
     else if (act === 'term') { closeSheets(); Term.show(); }
     else if (act === 'zoom') {
       if (view.z > 1.01) { view.z = 1; applyView(); }
@@ -575,12 +822,24 @@ const HINTS = {
 let hintTimer;
 function showHint() {
   const h = $('#hint');
-  const portrait = innerHeight > innerWidth;
-  h.innerHTML = HINTS[S.mode] + (portrait ? '<br><i>Tip: turn the phone sideways for a bigger view</i>' : '');
+  h.innerHTML = HINTS[S.mode];
   h.classList.remove('gone');
   clearTimeout(hintTimer); hintTimer = setTimeout(hideHint, 6000);
 }
 function hideHint() { $('#hint').classList.add('gone'); }
+
+// In a turned page browsers read sliders along the wrong axis, so move them ourselves.
+document.querySelectorAll('input[type=range]').forEach((el) => {
+  const slide = (e) => {
+    if (!rot) return;
+    e.preventDefault();
+    if (e.type === 'touchend') { el.dispatchEvent(new Event('change')); return; }
+    const r = el.getBoundingClientRect(), part = (e.touches[0].clientY - r.top) / r.height;
+    el.value = +el.min + Math.min(1, Math.max(0, part)) * (el.max - el.min);
+    el.dispatchEvent(new Event('input'));
+  };
+  for (const t of ['touchstart', 'touchmove', 'touchend']) el.addEventListener(t, slide, { passive: false });
+});
 
 // settings controls
 function bindRange(id, fmt) {
@@ -620,6 +879,7 @@ $('#fileInput').addEventListener('change', (e) => {
   xhr.onerror = () => { prog.hidden = true; toast('Upload failed'); };
   xhr.open('POST', '/upload');
   xhr.setRequestHeader('X-Token', token);
+  xhr.setRequestHeader('X-Device', me);
   xhr.send(fd);
   e.target.value = '';
 });
@@ -649,13 +909,10 @@ $('#clipCopy').addEventListener('click', () => copyOnPhone($('#clipText').value)
 
 // other
 $('#fullBtn').addEventListener('click', () => {
-  const d = document.documentElement;
   if (document.fullscreenElement) document.exitFullscreen();
-  else if (d.requestFullscreen) d.requestFullscreen().catch(() => toast('Use "Add to Home screen" for full screen'));
-  else toast('Use "Add to Home screen" for full screen');
+  else goFull().then((ok) => ok || toast('Use "Add to Home screen" for full screen'));
 });
-$('#lockBtn').addEventListener('click', () => { if (confirm('Lock the PC? You will need to unlock it at the PC itself before you can control it again.')) send({ t: 'lock' }); });
-$('#keyBtn').addEventListener('click', () => { askKey(); if (ws) ws.close(); });
+$('#keyBtn').addEventListener('click', async () => { await askKey(); if (ws) ws.close(); });
 
 let toastTimer;
 function toast(msg) {
@@ -665,9 +922,11 @@ function toast(msg) {
 }
 
 // Started from terminal.js, the last script on the page.
-function start() {
+async function start() {
   setMode(S.mode);
   buildKeys();
-  layout();
+  arrange();
+  await videoChecked;
+  if (!token) await askKey();
   connect();
 }
