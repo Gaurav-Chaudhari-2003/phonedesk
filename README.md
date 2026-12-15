@@ -20,9 +20,16 @@ Nothing to install on the phone, it all runs in the browser.
 > **Status:** developed and tested on Ubuntu 26.04 with GNOME on Wayland. The Windows and macOS code has not been
 > tested on real machines yet. Reports and fixes are welcome.
 
+## System requirements
+
+A 64-bit dual-core PC with 300 MB of free memory runs it. With one phone connected and a still screen PhoneDesk uses about
+1–2 % of one CPU core and sends nothing; typing costs about 7 % and 20 KB/s, a fully moving screen up to 63 % of one core
+and 1 MB/s, less on slower connections. Office work over mobile data uses about 20–70 MB per hour.
+Details and measurements: [RESOURCES.md](RESOURCES.md).
+
 ## Quick start
 
-You need **Python 3.9+** on the PC. On Windows, tick *"Add Python to PATH"* in the installer.
+You need **Python 3.10+** on the PC. On Windows, tick *"Add Python to PATH"* in the installer.
 
 ```
 git clone https://github.com/Gaurav-Chaudhari-2003/phonedesk.git

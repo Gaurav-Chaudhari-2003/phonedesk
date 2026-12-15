@@ -5,9 +5,16 @@
 Apne PC ki screen mobile pe live dekho aur mobile se hi PC chalao: mouse, keyboard, shortcuts, files, sab kuch.
 Phone pe koi app install nahi karni: bas browser mein ek link kholo.
 
+## System requirements
+
+Koi bhi 64-bit dual-core PC aur 300 MB khaali RAM kaafi hai. Ek phone connected ho aur screen ruki ho to PhoneDesk ek CPU
+core ka sirf 1–2 % leta hai aur kuch nahi bhejta. Type karte waqt lagbhag 7 % aur 20 KB/s, poori screen hil rahi ho to
+ek core ka 63 % tak aur 1 MB/s (slow network pe kam). Mobile data pe normal kaam mein lagbhag 20–70 MB har ghante.
+Poore test aur numbers: [RESOURCES.md](RESOURCES.md).
+
 ## Setup (sirf ek baar)
 
-1. PC pe **Python 3.9+** install karo (python.org, aur install karte waqt *"Add Python to PATH"* tick karna).
+1. PC pe **Python 3.10+** install karo (python.org, aur install karte waqt *"Add Python to PATH"* tick karna).
 2. Project PC pe lao:
    ```
    git clone https://github.com/Gaurav-Chaudhari-2003/phonedesk.git
