@@ -171,7 +171,9 @@ def notify(text):
                f'display notification {json.dumps(text, ensure_ascii=False)} with title "PhoneDesk"']
     else:
         return
-    try:
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
-        pass
+    def show():
+        try:  # run() waits for it, so no finished process is left behind
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    threading.Thread(target=show, daemon=True).start()
