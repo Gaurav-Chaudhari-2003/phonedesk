@@ -231,6 +231,17 @@ flowchart LR
 PhoneDesk stays free. We're considering a small paid add-on: a permanent link with zero setup, no Tailscale or
 Cloudflare needed. Want it? [Join the waitlist](https://github.com/Gaurav-Chaudhari-2003/phonedesk/discussions/1) with a 👍.
 
+## Sponsors
+
+PhoneDesk is free and built in my spare time. [Sponsors](https://github.com/sponsors/Gaurav-Chaudhari-2003) keep it free
+for everyone and pay for testing on more systems.
+
+<!-- sponsors -->
+**Be the first sponsor!** From $5 a month your name appears here, from $50 a month your company's logo.
+<!-- /sponsors -->
+
+<a href="https://github.com/sponsors/Gaurav-Chaudhari-2003"><img src="https://img.shields.io/badge/Sponsor%20PhoneDesk-%E2%9D%A4-ea4aaa?style=for-the-badge" alt="Sponsor PhoneDesk"></a>
+
 ## Contributing
 
 Bug reports, tests on Windows and macOS, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).

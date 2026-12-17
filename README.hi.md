@@ -193,6 +193,15 @@ karo; baaki ke liye `./autostart.sh logs` dekho aur
 PhoneDesk muft hai aur rahega. Ek chhota paid add-on soch rahe hain: aisa link jo kabhi na badle, bina Tailscale ya
 Cloudflare setup ke. Chahiye? [Waitlist](https://github.com/Gaurav-Chaudhari-2003/phonedesk/discussions/1) pe 👍 karo.
 
+## Sponsors
+
+PhoneDesk muft hai aur khaali samay mein banta hai. [Sponsors](https://github.com/sponsors/Gaurav-Chaudhari-2003) ki madad
+se yeh sabke liye muft rehta hai aur aur systems pe test ho pata hai.
+
+**Pehle sponsor bano!** $5 mahina se tumhara naam yahan dikhega, $50 mahina se tumhari company ka logo.
+
+<a href="https://github.com/sponsors/Gaurav-Chaudhari-2003"><img src="https://img.shields.io/badge/Sponsor%20PhoneDesk-%E2%9D%A4-ea4aaa?style=for-the-badge" alt="Sponsor PhoneDesk"></a>
+
 ## License
 
 [MIT](LICENSE)
