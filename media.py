@@ -1,5 +1,8 @@
 """Moving pictures and sound for the phone, encoded by GStreamer (Linux only; optional everywhere)."""
 import asyncio
+import json
+import shutil
+import subprocess
 import threading
 import time
 
@@ -17,6 +20,116 @@ except (ImportError, ValueError):
 
 HAS_VIDEO = _has("appsrc", "videoconvert", "vp8enc", "appsink")
 HAS_SOUND = _has("pulsesrc", "audioconvert", "audioresample", "opusenc", "appsink")
+# The phone's microphone and camera as devices of this PC (PipeWire, Linux)
+HAS_MIC = (_has("appsrc", "opusdec", "audioconvert", "audioresample", "pipewiresink")
+           and bool(shutil.which("pw-loopback")))
+HAS_CAMERA = _has("appsrc", "vp8dec", "videoconvert", "videoscale", "videorate", "pipewiresink")
+
+
+def _props(text):
+    return Gst.Structure.new_from_string(text)
+
+
+def _node_id(name):
+    """PipeWire id of the node with this name, or None."""
+    try:
+        out = subprocess.run(["pw-dump", "-N"], capture_output=True, text=True, timeout=5).stdout
+        return next((o["id"] for o in json.loads(out) if o.get("type") == "PipeWire:Interface:Node"
+                     and o.get("info", {}).get("props", {}).get("node.name") == name), None)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _default_source():
+    try:
+        out = subprocess.run(["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"], capture_output=True, text=True,
+                             timeout=5).stdout
+        return out.split(",")[0].split()[1] if out.startswith("id ") else None
+    except (OSError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def _set_default(node):
+    try:
+        subprocess.run(["wpctl", "set-default", str(node)], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+class Mic:
+    """The phone's microphone as the microphone "Phone microphone (PhoneDesk)" of this PC, for as long as
+    the phone sends. It is the PC's default microphone meanwhile; the old one comes back afterwards."""
+
+    NAME = "phonedesk-mic"
+
+    def __init__(self, opus):
+        self.before = _default_source()
+        # A virtual sink and a source joined together: a source every app can record from.
+        self.bridge = subprocess.Popen(
+            ["pw-loopback",
+             "--capture-props", f"{{ media.class = Audio/Sink node.name = {self.NAME}-in "
+             "node.description = \"PhoneDesk (internal, do not use)\" audio.channels = 1 audio.position = [ MONO ] }",
+             "--playback-props", f"{{ media.class = Audio/Source node.name = {self.NAME} "
+             "node.description = \"Phone microphone (PhoneDesk)\" audio.channels = 1 audio.position = [ MONO ] }"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(30):
+            node = _node_id(self.NAME)
+            if node:
+                break
+            time.sleep(0.1)
+        if opus:
+            head = "audio/x-opus,channel-mapping-family=0,channels=1,rate=48000 ! opusdec plc=true"
+        else:
+            head = "audio/x-raw,format=S16LE,layout=interleaved,rate=24000,channels=1"
+        self.pipe = Gst.parse_launch(
+            f"appsrc name=src is-live=true format=time do-timestamp=true max-bytes=40000 caps={head} ! "
+            "audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=1 ! "
+            "pipewiresink name=out sync=false client-name=PhoneDesk")
+        # Never into the speakers, even when the bridge is missing: that would echo
+        self.pipe.get_by_name("out").set_property("stream-properties", _props(
+            f"props,target.object={self.NAME}-in,node.dont-fallback=true,node.dont-reconnect=true,"
+            "media.role=Communication"))
+        self.src = self.pipe.get_by_name("src")
+        self.pipe.set_state(Gst.State.PLAYING)
+        if node:
+            _set_default(node)
+
+    def push(self, data):
+        self.src.emit("push-buffer", Gst.Buffer.new_wrapped(data))
+
+    def close(self):
+        self.pipe.set_state(Gst.State.NULL)
+        self.bridge.terminate()
+        try:
+            self.bridge.wait(3)
+        except subprocess.TimeoutExpired:
+            self.bridge.kill()
+        if self.before:
+            _set_default(self.before)
+
+
+class Camera:
+    """The phone's camera as the camera "Phone camera (PhoneDesk)" of this PC (PipeWire: GNOME Camera, OBS,
+    Firefox, Chrome, ...), for as long as the phone sends. Always 1280x720 at 30 fps, so that switching
+    between front and back camera does not disturb the app that shows it."""
+
+    def __init__(self):
+        self.pipe = Gst.parse_launch(
+            "appsrc name=src is-live=true format=time do-timestamp=true max-bytes=2000000 caps=video/x-vp8 ! "
+            "vp8dec ! videoconvert ! videoscale add-borders=true ! videorate ! "
+            "video/x-raw,format=I420,width=1280,height=720,framerate=30/1,pixel-aspect-ratio=1/1 ! "
+            "pipewiresink name=out mode=provide sync=false client-name=PhoneDesk")
+        self.pipe.get_by_name("out").set_property("stream-properties", _props(
+            'props,media.class=Video/Source,media.role=Camera,node.name=phonedesk-camera,'
+            'node.description="Phone camera (PhoneDesk)"'))
+        self.src = self.pipe.get_by_name("src")
+        self.pipe.set_state(Gst.State.PLAYING)
+
+    def push(self, data):
+        self.src.emit("push-buffer", Gst.Buffer.new_wrapped(data))
+
+    def close(self):
+        self.pipe.set_state(Gst.State.NULL)
 
 
 class Video:

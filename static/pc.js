@@ -6,6 +6,7 @@ const onPc = {
   buttons(m) { showButtons(m); },
   apps(m) { apps = m.items; showApps(); },
   ls(m) { showFolder(m); },
+  media(m) { showMedia(m); },
   error(m) { toast(m.text); },
   ticket(m) { // a plain download, so that the phone's own download manager takes over
     const a = document.createElement('a');
@@ -22,10 +23,33 @@ function bytes(n) { return n < 1024 ? `${n} B` : n < 2 ** 20 ? `${Math.round(n /
 function refreshPc() {
   if ($('#sheetPc').hidden) return;
   send({ t: 'status' });
+  send({ t: 'media' });
   send({ t: 'buttons' });
   if (!apps) send({ t: 'apps' });
 }
-setInterval(() => { if (!$('#sheetPc').hidden && allowed) send({ t: 'status' }); }, 2000);
+setInterval(() => { if (!$('#sheetPc').hidden && allowed) { send({ t: 'status' }); if (!sliding) send({ t: 'media' }); } }, 2000);
+
+// ------------------------------------------------------------------ what plays on the PC
+let sliding = false;
+function showMedia(m) {
+  const box = $('#nowPlaying');
+  box.textContent = m.title ? `${m.playing ? '▶' : '⏸'} ${m.title}` : (m.player ? 'Nothing is playing' : 'Media keys (no player found)');
+  if (m.artist) box.appendChild(Object.assign(document.createElement('small'), { textContent: m.artist }));
+  $('#playBtn').textContent = m.playing ? '⏸' : '▶';
+  const hasVol = m.volume !== null && m.volume !== undefined;
+  $('#volume').hidden = !hasVol;
+  if (hasVol && !sliding) $('#volume').value = m.volume;
+  $('#muteBtn').textContent = m.muted ? '🔇' : '🔊';
+  $('#mediaBox .vol').classList.toggle('keys', !hasVol);
+  if (!hasVol && !$('#volDown')) { // no volume level from this PC: louder / quieter keys instead
+    const down = btn('🔉', () => send({ t: 'media_do', do: 'quieter' }));
+    down.id = 'volDown';
+    $('#mediaBox .vol').append(down, btn('🔊', () => send({ t: 'media_do', do: 'louder' })));
+  }
+}
+document.querySelectorAll('[data-media]').forEach((b) => b.addEventListener('click', () => { send({ t: 'media_do', do: b.dataset.media }); buzz(8); }));
+$('#volume').addEventListener('input', () => { sliding = true; });
+$('#volume').addEventListener('change', (e) => { sliding = false; send({ t: 'media_do', do: 'volume', value: parseFloat(e.target.value) }); });
 
 function showStatus(m) {
   const box = $('#pcStat'), h = Math.floor(m.up / 3600);
@@ -114,6 +138,8 @@ function showFolder(m) {
   $('#filePath').textContent = m.path ? `📁 ${m.path}` : '📁 Home';
   $('#fileUp').hidden = !m.path;
   $('#fileUp').onclick = () => send({ t: 'ls', path: m.path.split('/').slice(0, -1).join('/') });
+  $('#fileHere').onclick = () => { uploadTo = m.path; $('#fileInput').click(); };
+  $('#fileZip').onclick = () => { send({ t: 'get', path: m.path }); toast('Packing the folder…'); };
   box.innerHTML = '';
   for (const f of m.items) {
     const path = (m.path ? m.path + '/' : '') + f.n;
@@ -193,4 +219,4 @@ const Sound = {
   },
 };
 $('#soundBtn').addEventListener('click', () => Sound.toggle());
-document.querySelectorAll('#sheetPc button, #fileUp').forEach(noFocusSteal);
+document.querySelectorAll('#sheetPc button, #sheetFiles button').forEach(noFocusSteal);

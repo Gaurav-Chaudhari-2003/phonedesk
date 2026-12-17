@@ -43,7 +43,7 @@ const PRESETS = {
   balanced: { quality: 85, scale: 1, fps: 20 },
   sharp: { quality: 95, scale: 1, fps: 30 },
 };
-const S = Object.assign({ mode: 'trackpad', speed: 1.6, monitor: 1, land: true, pin: true, v: 1 }, PRESETS.balanced,
+const S = Object.assign({ mode: 'trackpad', speed: 1.6, monitor: 1, land: true, pin: true, video: true, hidePause: true, v: 1 }, PRESETS.balanced,
   JSON.parse(localStorage.getItem('pd_settings') || '{}'));
 if (S.v < 2) Object.assign(S, PRESETS.balanced, { v: 2 }); // older versions saved a blurry picture as the default
 const saveS = () => localStorage.setItem('pd_settings', JSON.stringify(S));
@@ -58,7 +58,11 @@ const cur = { x: 0.5, y: 0.5, vis: false };
 const stats = { bytes: 0, frames: 0, rtt: 0 };
 
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
-function sendCfg() { send({ t: 'cfg', quality: S.quality, scale: S.scale, fps: S.fps, monitor: S.monitor, video: canVideo }); }
+function sendCfg() { send({ t: 'cfg', quality: S.quality, scale: S.scale, fps: S.fps, monitor: S.monitor, video: canVideo && S.video }); }
+// No pictures while nobody looks at them: the terminal is open, or the phone is put away / shows another app.
+// Without anybody watching, the PC stops sharing its screen altogether and uses next to no power.
+function sendPause() { send({ t: 'pause', on: Term.open || (S.hidePause && document.hidden) }); }
+document.addEventListener('visibilitychange', () => { if (allowed) sendPause(); });
 
 // The permanent link (*.ts.net) goes through far-away servers. The PC also has a nearby address that
 // changes on every start: ask for it and run the live connection over that one.
@@ -91,6 +95,11 @@ async function connect() {
     $('#stat').textContent = 'Disconnected, retrying…';
     $('#barStat span').textContent = '–';
     if (e.code === 4403) { $('#stat').textContent = 'Wrong access key'; askKey().then(connect); return; }
+    if (e.code === 4408) {
+      gate('Disconnected to save power', 'Nobody used PhoneDesk on this phone for a while, so the PC stopped sending.\n'
+        + 'You can change the time in Settings.', '', 'Connect again');
+      return;
+    }
     if (e.code === 4404) {
       gate('This phone is not allowed', 'Nobody allowed it on the PC in time, it was denied, or it was removed.\n'
         + 'A denied phone can be allowed again in the list of phones.', '', 'Ask again');
@@ -107,8 +116,10 @@ function onAllowed(m) {
   info.terminal = m.terminal;
   $('#btnTerm').hidden = !m.terminal;
   $('#soundBtn').hidden = !m.sound;
+  Phone.features(m); // phone.js: microphone and camera
   sendCfg();
-  if (Term.open) { send({ t: 'pause', on: true }); Term.reroute(); Term.connect(); }
+  sendPause();
+  if (Term.open) { Term.reroute(); Term.connect(); }
 }
 
 // Full-page message while this phone may not see the PC.
@@ -162,6 +173,32 @@ async function askAboutNewPhone() {
   if (yes !== undefined) send({ t: 'device', id, do: yes ? 'allow' : 'block' });
 }
 
+// ------------------------------------------------------------------ settings kept on the PC (for all phones)
+const PC_SET = ['idle_minutes', 'terminal', 'notify', 'keep_awake', 'low_priority'];
+function onPcSettings(m) {
+  const sel = $('#idle_minutes');
+  if (!sel.options.length) {
+    for (const v of m.idle) sel.appendChild(Object.assign(document.createElement('option'), { value: v, textContent: v ? (v < 60 ? `${v} min` : `${v / 60} h`) : 'never' }));
+  }
+  for (const name of PC_SET) {
+    const el = $('#' + name);
+    if (el.type === 'checkbox') el.checked = !!m.items[name]; else el.value = m.items[name];
+    el.disabled = !m.edit;
+  }
+  $('#terminalSet').hidden = !m.has.terminal;
+  $('#awakeSet').hidden = !m.has.keep_awake;
+  info.terminal = m.items.terminal;
+  $('#btnTerm').hidden = !m.items.terminal;
+  if (!m.items.terminal && Term.open) Term.hide();
+}
+for (const name of PC_SET) {
+  $('#' + name).addEventListener('change', (e) => {
+    const el = e.target;
+    send({ t: 'pcset', name, value: el.type === 'checkbox' ? el.checked : parseInt(el.value, 10) });
+    toast('Saved on the PC');
+  });
+}
+
 // Own dialogs: the browser's would end full screen, and could not be turned sideways.
 // Result: true / false, or the text / null with an input, or undefined when closed by the page.
 let closeAsk = () => {};
@@ -190,6 +227,7 @@ function onMessage(e) {
     if (m.t === 'hello') { setWaiting(''); onHello(m); }
     else if (m.t === 'features') onAllowed(m);
     else if (m.t === 'devices') onDevices(m);
+    else if (m.t === 'pcsettings') onPcSettings(m);
     else if (onPc[m.t]) onPc[m.t](m); // pc.js
     else if (m.t === 'pending') {
       gate('Waiting for the PC', 'This phone is new. Press "Allow" in the notification on the PC, or on a phone that is already connected.\nIt shows the same code:', m.code);
@@ -771,7 +809,7 @@ function noFocusSteal(el) { // tapping a button must not close the phone keyboar
 }
 function closeSheets() {
   document.querySelectorAll('.sheet').forEach((s) => { s.hidden = true; });
-  document.querySelectorAll('#bar button[data-act="keys"],#bar button[data-act="pc"],#bar button[data-act="more"]').forEach((b) => b.classList.remove('on'));
+  document.querySelectorAll('#bar button[data-act]').forEach((b) => { if (b.dataset.act !== 'zoom') b.classList.remove('on'); });
 }
 function toggleSheet(id, barBtn) {
   const el = $(id), open = el.hidden;
@@ -804,7 +842,8 @@ document.querySelectorAll('#bar button[data-act]').forEach((b) => {
       if (document.activeElement === kbd) kbd.blur();
       else { closeSheets(); resetKbd(); kbd.focus(); }
     } else if (act === 'keys') toggleSheet('#sheetKeys', b);
-    else if (act === 'more') toggleSheet('#sheetMore', b);
+    else if (act === 'tools') toggleSheet('#sheetTools', b);
+    else if (act === 'set') toggleSheet('#sheetSet', b);
     else if (act === 'pc') { toggleSheet('#sheetPc', b); refreshPc(); }
     else if (act === 'term') { closeSheets(); Term.show(); }
     else if (act === 'zoom') {
@@ -854,35 +893,16 @@ bindRange('quality', (v) => v + '%');
 bindRange('scale', (v) => Math.round(v * 100) + '%');
 bindRange('fps', (v) => v);
 $('#monitor').addEventListener('change', (e) => { S.monitor = parseInt(e.target.value, 10); saveS(); sendCfg(); });
+for (const id of ['video', 'hidePause']) {
+  $('#' + id).checked = S[id];
+  $('#' + id).addEventListener('change', (e) => { S[id] = e.target.checked; saveS(); sendCfg(); sendPause(); });
+}
 document.querySelectorAll('#modeSeg button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
   Object.assign(S, PRESETS[b.dataset.preset]); saveS(); sendCfg();
   ['quality', 'scale', 'fps'].forEach((id) => { $('#' + id).value = S[id]; $('#' + id).dispatchEvent(new Event('input')); });
   toast(b.textContent);
 }));
-
-// files
-$('#uploadBtn').addEventListener('click', () => $('#fileInput').click());
-$('#fileInput').addEventListener('change', (e) => {
-  const files = Array.from(e.target.files);
-  if (!files.length) return;
-  const fd = new FormData();
-  files.forEach((f) => fd.append('file', f, f.name));
-  const xhr = new XMLHttpRequest(), prog = $('#uploadProg');
-  prog.hidden = false; prog.firstElementChild.style.width = '0';
-  xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) prog.firstElementChild.style.width = (100 * ev.loaded / ev.total) + '%'; };
-  xhr.onload = () => {
-    prog.hidden = true;
-    if (xhr.status === 200) { const r = JSON.parse(xhr.responseText); toast(`Saved ${r.saved.length} file(s) to\n${r.dir}`); }
-    else toast('Upload failed (' + xhr.status + ')');
-  };
-  xhr.onerror = () => { prog.hidden = true; toast('Upload failed'); };
-  xhr.open('POST', '/upload');
-  xhr.setRequestHeader('X-Token', token);
-  xhr.setRequestHeader('X-Device', me);
-  xhr.send(fd);
-  e.target.value = '';
-});
 
 // clipboard
 $('#clipGet').addEventListener('click', () => {

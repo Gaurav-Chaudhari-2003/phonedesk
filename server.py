@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import urllib.request
+import zipfile
 import zlib
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -68,11 +69,13 @@ except ImportError:
     qrcode = None
 
 BASE = Path(__file__).resolve().parent
+os.environ["PATH"] = str(BASE / "tools") + os.pathsep + os.environ.get("PATH", "")  # cloudflared from the setup
 STATIC = BASE / "static"
 ENV_FILE = BASE / ".env"
 ENV_EXAMPLE = BASE / ".env.example"
 OLD_TOKEN_FILE = BASE / ".token"  # where the key was kept before .env
 PORTAL_TOKEN_FILE = BASE / ".portal_token"
+PUBLIC_FILE = BASE / ".public_url"  # current any-network address, for "./start.sh" while PhoneDesk runs
 DEVICES_FILE = BASE / "devices.json"
 BUTTONS = pc.Buttons(BASE / "buttons.json")
 
@@ -98,8 +101,11 @@ input_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="input")
 work_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="work")  # everything that may take a while
 
 CONFIG = {"token": "", "name": socket.gethostname(), "view_only": False, "terminal": False, "notify": True,
-          "upload_dir": Path.home() / "Downloads" / "PhoneDesk", "files_dir": Path.home()}
+          "upload_dir": Path.home() / "Downloads" / "PhoneDesk", "files_dir": Path.home(),
+          "idle_minutes": 30, "keep_awake": True, "low_priority": True}
 CLIENTS = {}  # open WebSocket -> id of the phone behind it
+ACTIVE = {}  # phone id -> when it last did something (touch, key, terminal...)
+MEDIA_USERS = {}  # phone id -> number of its open sound / microphone / camera connections
 
 
 # --------------------------------------------------------------------------- capture
@@ -130,6 +136,7 @@ def grab(mon_idx):
 
 
 TILE_W, TILE_H = 256, 64  # the picture is compared and sharpened in tiles of this size
+CALM = 2.0  # seconds without changes and without input, after which the screen is checked less often
 SETTLE = 0.25  # seconds a tile has to stay unchanged before it is sent in full sharpness
 # How big moving areas are sent, from slow to fast connections: (size, JPEG quality)
 MOTION = [(0.35, 30), (0.5, 30), (0.5, 45), (0.65, 45), (0.65, 60), (1, 50), (1, 65), (1, 80)]
@@ -581,8 +588,20 @@ class Client:
         self.force = True
         self.link = Link()
         self.video = False  # the phone can play our video
-        self.paused = False  # the phone shows the terminal: do not send pictures
+        self.paused = False  # the phone shows the terminal or is put away: do not send pictures
         self.held = set()  # mouse buttons this phone is holding down
+        self.watching = False
+        self.last_input = 0.0  # when this phone last touched or typed
+        self.wake = asyncio.Event()  # breaks a calm wait as soon as the phone does something
+
+    def poke(self):
+        self.last_input = time.perf_counter()
+        self.wake.set()
+
+    def watch(self, on):
+        if WAYLAND and on != self.watching:
+            self.watching = on
+            desktop.want(1 if on else -1)
 
     def configure(self, msg):
         if "fps" in msg:
@@ -617,6 +636,7 @@ async def stream(ws, cl):
     try:
         await stream_pictures(ws, cl, enc)
     finally:
+        cl.watch(False)
         await asyncio.shield(asyncio.get_running_loop().run_in_executor(capture_pool, enc.close))
 
 
@@ -625,7 +645,9 @@ async def stream_pictures(ws, cl, enc):
     last_cur, next_frame, sharp_turn = "none", 0.0, False
     link, level = cl.link, 3.0  # place in MOTION, follows the speed of the connection
     shown, waiting = None, None  # session the phone knows about, last "please wait" text
+    last_change = time.perf_counter()
     while not ws.closed:
+        cl.watch(not cl.paused)  # nobody looking: the desktop stops sharing the screen after a while
         if cl.paused:
             await asyncio.sleep(0.1)
             continue
@@ -646,8 +668,11 @@ async def stream_pictures(ws, cl, enc):
         if cur != last_cur:  # tiny cursor-only update, sent even between frames
             await ws.send_bytes(frame_header(0, cur))
             last_cur = cur
+        # Nothing moved and nobody touched the phone for a while: look 5 times a second instead of up to 30,
+        # and wake up at once when the phone does something. A still screen then costs next to nothing.
+        calm = now - max(last_change, cl.last_input) > CALM
         if now >= next_frame and link.ready(now):
-            next_frame = now + 1 / cl.fps
+            next_frame = now + (max(1 / cl.fps, 0.2) if calm else 1 / cl.fps)
             force, cl.force = cl.force, False
             level = min(max(level, 0), len(MOTION) - 1)
             data = None
@@ -666,9 +691,19 @@ async def stream_pictures(ws, cl, enc):
                 elif force and not data:
                     cl.force = True  # nothing captured yet, keep asking
             if data:
+                last_change = time.perf_counter()
                 link.on_send(len(data))
                 await ws.send_bytes(frame_header(8 if enc.sent_video else 4, cur) + data)
-        await asyncio.sleep(1 / 60)
+        if calm:
+            cl.wake.clear()
+            try:
+                await asyncio.wait_for(cl.wake.wait(), 0.1)
+            except asyncio.TimeoutError:
+                pass
+            if cl.last_input > last_change:
+                next_frame = 0.0  # the phone did something: look at once
+        else:
+            await asyncio.sleep(1 / 60)
 
 
 async def run_stream(ws, cl):
@@ -822,6 +857,88 @@ def note_connected(dev):
     LAST_NOTE[dev["id"]] = time.time()
 
 
+# ---- settings of the PC that phones may change; kept in .env
+PC_SETTINGS = {  # name -> (.env name, stored inverted)
+    "idle_minutes": ("PHONEDESK_IDLE_MINUTES", False),
+    "terminal": ("PHONEDESK_TERMINAL", False),
+    "notify": ("PHONEDESK_NOTIFY", False),
+    "keep_awake": ("PHONEDESK_ALLOW_SLEEP", True),
+    "low_priority": ("PHONEDESK_LOW_PRIORITY", False),
+}
+IDLE_CHOICES = (0, 5, 15, 30, 60, 120)  # minutes; 0 = never
+IDLE_CHECK = 20  # seconds between looks for unused phones
+
+
+def pc_settings():
+    return {"t": "pcsettings", "items": {k: CONFIG[k] for k in PC_SETTINGS}, "edit": not CONFIG["view_only"],
+            "has": {"terminal": terminal.AVAILABLE, "keep_awake": WAYLAND}, "idle": IDLE_CHOICES}
+
+
+async def tell_screens(msg):
+    for ws in [w for w in list(CLIENTS) if getattr(w, "is_screen", False)]:
+        try:
+            await asyncio.wait_for(ws.send_json(msg), 2)
+        except (ConnectionError, RuntimeError, asyncio.TimeoutError):
+            pass
+
+
+async def change_setting(msg):
+    name, value = msg.get("name"), msg.get("value")
+    if name not in PC_SETTINGS or CONFIG["view_only"]:
+        return
+    if name == "idle_minutes":
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            return
+        if value not in IDLE_CHOICES:
+            return
+    else:
+        value = bool(value)
+    if name == "terminal" and not terminal.AVAILABLE:
+        return
+    CONFIG[name] = value
+    if name == "terminal" and not value:
+        for term in shells.values():
+            term.close()
+    if name == "keep_awake" and WAYLAND:
+        await asyncio.get_running_loop().run_in_executor(work_pool, desktop.stay_awake, value)
+    env_name, inverted = PC_SETTINGS[name]
+    stored = (not value if inverted else value) if isinstance(value, bool) else value
+    save_env({env_name: str(stored).lower()})
+    print(f"[settings] {name} = {value}", flush=True)
+    await tell_screens(pc_settings())
+
+
+def touch(dev_id):
+    ACTIVE[dev_id] = time.monotonic()
+
+
+def media_use(dev_id, delta):
+    MEDIA_USERS[dev_id] = MEDIA_USERS.get(dev_id, 0) + delta
+    touch(dev_id)
+
+
+async def drop_idle(app):
+    """Disconnects phones that were not used for a while, so that a forgotten phone does not keep the
+    PC busy. Playing sound, the microphone and the camera count as use."""
+    async def run():
+        while True:
+            await asyncio.sleep(IDLE_CHECK)
+            limit = CONFIG["idle_minutes"] * 60
+            if not limit:
+                continue
+            now = time.monotonic()
+            for ws, dev_id in list(CLIENTS.items()):
+                if not MEDIA_USERS.get(dev_id) and now - ACTIVE.get(dev_id, now) > limit:
+                    print(f"[-] Disconnected a phone that was not used for {CONFIG['idle_minutes']} min", flush=True)
+                    CLIENTS.pop(ws, None)
+                    asyncio.ensure_future(ws.close(code=4408, message=b"not used"))
+    task = asyncio.create_task(run())
+    yield
+    task.cancel()
+
+
 MAX_TABS = 6
 
 
@@ -844,6 +961,7 @@ async def term_handler(request):
         await ws.send_json({"t": "off"})
         await ws.close()
         return ws
+    touch(dev["id"])
     tab = ws.hello.get("tab", 1)
     if tab not in range(1, MAX_TABS + 1):
         tab = 1
@@ -864,6 +982,7 @@ async def term_handler(request):
                 t = msg.get("t")
                 if t == "in":
                     term.write(str(msg["s"]))
+                    touch(dev["id"])
                 elif t == "ack":
                     term.shown(ws, int(msg["n"]))
                 elif t == "size":
@@ -890,6 +1009,7 @@ async def sound_handler(request):
         await ws.close()
         return ws
     CLIENTS[ws] = dev["id"]
+    media_use(dev["id"], 1)
     sound = media.Sound(opus=ws.hello.get("codec") == "opus")
 
     async def forward():
@@ -908,6 +1028,50 @@ async def sound_handler(request):
         task.cancel()
         sound.close()
         CLIENTS.pop(ws, None)
+        media_use(dev["id"], -1)
+    return ws
+
+
+DEVICES_IN_USE = {}  # "mic" / "camera" -> phone id using it
+
+
+async def phone_device_handler(request):
+    """The phone's microphone or camera as a device of this PC, while this connection is open."""
+    ws, dev = await open_ws(request)
+    if not dev or ws.closed:
+        return ws
+    kind = ws.hello.get("kind")
+    usable = {"mic": media.HAS_MIC, "camera": media.HAS_CAMERA}.get(kind)
+    if not usable or CONFIG["view_only"]:
+        await ws.send_json({"t": "error", "text": "This PC cannot use it (it needs Linux with PipeWire)"})
+        await ws.close()
+        return ws
+    if kind in DEVICES_IN_USE:
+        await ws.send_json({"t": "error", "text": "Another phone is using it right now"})
+        await ws.close()
+        return ws
+    loop = asyncio.get_running_loop()
+    DEVICES_IN_USE[kind] = dev["id"]
+    CLIENTS[ws] = dev["id"]
+    media_use(dev["id"], 1)
+    thing = None
+    try:
+        thing = await loop.run_in_executor(
+            work_pool, lambda: media.Mic(opus=ws.hello.get("codec") == "opus") if kind == "mic" else media.Camera())
+        await ws.send_json({"t": "ready"})
+        print(f"[+] {dev['name']}: {kind} is on", flush=True)
+        async for m in ws:
+            if m.type == WSMsgType.BINARY:
+                thing.push(m.data)
+    except Exception as exc:
+        print(f"[{kind}] {type(exc).__name__}: {exc}", flush=True)
+    finally:
+        if thing:
+            await asyncio.shield(loop.run_in_executor(work_pool, thing.close))
+            print(f"[-] {dev['name']}: {kind} is off", flush=True)
+        DEVICES_IN_USE.pop(kind, None)
+        CLIENTS.pop(ws, None)
+        media_use(dev["id"], -1)
     return ws
 
 
@@ -950,24 +1114,106 @@ def make_ticket(path):
     for old in [k for k, (_, end) in TICKETS.items() if end < now]:
         del TICKETS[old]
     try:
-        _, full = inside_files(path)
+        root, full = inside_files(path)
     except (OSError, ValueError):
         return {"t": "error", "text": "This file cannot be opened"}
-    if not full.is_file():
+    if not (full.is_file() or full.is_dir()):
         return {"t": "error", "text": "This file cannot be opened"}
     ticket = secrets.token_urlsafe(32)
     TICKETS[ticket] = full, now + 600
-    return {"t": "ticket", "id": ticket, "name": full.name}
+    name = full.name if full.is_file() else f"{full.name if full != root else 'Home'}.zip"
+    return {"t": "ticket", "id": ticket, "name": name}
 
 
 async def download_handler(request):
     full, end = TICKETS.get(request.match_info["ticket"], (None, 0))
-    if end < time.time() or not full.is_file():
+    if end < time.time() or not (full.is_file() or full.is_dir()):
         return web.Response(status=404, text="This download link has expired. Start it again in PhoneDesk.")
+    if full.is_dir():
+        return await send_zip(request, full)
     name = quote(full.name)
     return web.FileResponse(full, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}",
                                            "Content-Type": "application/octet-stream",
                                            "Cache-Control": "no-store"})
+
+
+def zip_entries(folder):
+    """(file, name in the zip) for everything in the folder: no hidden files, and no links that lead
+    out of the shared folder."""
+    root = CONFIG["files_dir"].resolve()
+    for top, dirs, files in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(files):
+            if name.startswith("."):
+                continue
+            path = Path(top) / name
+            try:
+                real = path.resolve()
+                real.relative_to(root)
+                if real.is_file():
+                    yield real, path.relative_to(folder).as_posix()
+            except (OSError, ValueError):
+                continue
+
+
+class _ZipOut(io.RawIOBase):
+    """What zipfile writes, handed to the web server in big pieces. Stops when the phone went away."""
+
+    def __init__(self, loop, queue, gone):
+        self.loop, self.queue, self.gone, self.buf = loop, queue, gone, bytearray()
+
+    def writable(self):
+        return True
+
+    def write(self, data):
+        if self.gone.is_set():
+            raise OSError("the download was stopped")
+        self.buf += data
+        if len(self.buf) >= 1 << 18:
+            self.flush()
+        return len(data)
+
+    def flush(self):
+        if self.buf:
+            chunk, self.buf = bytes(self.buf), bytearray()
+            asyncio.run_coroutine_threadsafe(self.queue.put(chunk), self.loop).result()
+
+
+async def send_zip(request, folder):
+    """The folder as a zip file, made while it downloads. Files are stored, not compressed: that keeps
+    the PC's CPU free, and photos and videos would hardly get smaller anyway."""
+    name = quote(f"{folder.name or 'Home'}.zip")
+    resp = web.StreamResponse(headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}",
+                                       "Content-Type": "application/zip", "Cache-Control": "no-store"})
+    await resp.prepare(request)
+    loop, queue, gone = asyncio.get_running_loop(), asyncio.Queue(4), threading.Event()
+
+    def build():
+        out = _ZipOut(loop, queue, gone)
+        try:
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+                for real, arcname in zip_entries(folder):
+                    zf.write(real, arcname)
+            out.flush()
+        except OSError as exc:
+            if not gone.is_set():
+                print(f"[download] {folder.name}.zip: {exc}")
+        finally:
+            asyncio.run_coroutine_threadsafe(queue.put(None), loop).result()
+
+    job = loop.run_in_executor(work_pool, build)
+    try:
+        while (chunk := await queue.get()) is not None:
+            await resp.write(chunk)
+        await resp.write_eof()
+    finally:
+        gone.set()
+        while not job.done():  # let a waiting writer finish
+            try:
+                queue.get_nowait()
+            except asyncio.QueueEmpty:
+                await asyncio.sleep(0.05)
+    return resp
 
 
 def extra(msg):
@@ -980,6 +1226,18 @@ def extra(msg):
         return make_ticket(msg.get("path", ""))
     if t == "apps":
         return {"t": "apps", "items": [{"id": k, "n": v} for k, v in pc.apps().items()]}
+    if t == "media":
+        return {"t": "media", **pc.media_state()}
+    if t == "media_do":
+        what = str(msg.get("do", ""))
+        if not pc.media_do(what, msg.get("value")):  # no player found, or not Linux: the media keys
+            key = {"play_pause": "media_play_pause", "next": "media_next", "previous": "media_previous",
+                   "mute": "media_volume_mute", "louder": "media_volume_up",
+                   "quieter": "media_volume_down"}.get(what)
+            if key:
+                input_pool.submit(safe_input, {"t": "key", "k": key}, None).result()
+        time.sleep(0.3)  # players need a moment before they tell what changed
+        return {"t": "media", **pc.media_state()}
     if t == "power":
         print(f"[pc] {name}", flush=True)
         error = pc.power(name)
@@ -996,7 +1254,8 @@ def extra(msg):
     return {"t": "error", "text": error} if error else None
 
 
-EXTRAS = {"ls", "get", "apps", "power", "app", "run", "buttons", "button_add", "button_del"}
+EXTRAS = {"ls", "get", "apps", "power", "app", "run", "buttons", "button_add", "button_del", "media", "media_do"}
+QUIET = {"ack", "ping", "status", "media"}  # messages that do not count as using the phone
 
 
 async def answer_extra(ws, msg):
@@ -1018,8 +1277,11 @@ async def ws_handler(request):
     print(f"[+] {dev['name']} connected ({dev['ip']})")
     ws.is_screen = True
     CLIENTS[ws] = dev["id"]
+    touch(dev["id"])
     note_connected(dev)
-    await ws.send_json({"t": "features", "terminal": CONFIG["terminal"], "sound": media.HAS_SOUND})
+    await ws.send_json({"t": "features", "terminal": CONFIG["terminal"], "sound": media.HAS_SOUND,
+                        "mic": media.HAS_MIC, "camera": media.HAS_CAMERA})
+    await ws.send_json(pc_settings())
     await tell_phones()
     cl = Client()
     loop = asyncio.get_running_loop()
@@ -1033,6 +1295,9 @@ async def ws_handler(request):
             except ValueError:
                 continue
             t = msg.get("t")
+            if t not in QUIET:
+                touch(dev["id"])
+                cl.poke()
             if t == "ack":
                 cl.link.on_ack()
             elif t == "ping":
@@ -1046,6 +1311,8 @@ async def ws_handler(request):
                 await ws.send_json({"t": "status", **await loop.run_in_executor(work_pool, pc.status)})
             elif t == "device":
                 await manage_device(msg)
+            elif t == "pcset":
+                await change_setting(msg)
             elif CONFIG["view_only"]:
                 continue
             elif t in EXTRAS:
@@ -1085,20 +1352,50 @@ def unique_path(folder, name):
     return dest
 
 
+def upload_folder(request):
+    """Where to save: the folder chosen on the phone (inside the shared folder), else the upload folder."""
+    to = request.query.get("to")
+    if to is None:
+        return CONFIG["upload_dir"]
+    _, folder = inside_files(to)  # ValueError when outside or hidden
+    if not folder.is_dir():
+        raise ValueError("not a folder")
+    return folder
+
+
+def upload_target(folder, filename, tops):
+    """Path for one sent file. A file from a sent folder ("Photos/2024/a.jpg") keeps its folders; a
+    folder that already exists on the PC gets a new name instead of being mixed with the old one."""
+    parts = [p.replace(":", "_") if PLATFORM == "win" else p  # "C:" would jump to another drive
+             for p in filename.replace("\\", "/").split("/") if p.strip() not in ("", ".", "..")]
+    if not parts:
+        parts = ["file"]
+    if len(parts) > 1:
+        if parts[0] not in tops:
+            tops[parts[0]] = unique_path(folder, parts[0]).name
+        folder = folder.joinpath(tops[parts[0]], *parts[1:-1])
+        folder.mkdir(parents=True, exist_ok=True)
+    return unique_path(folder, parts[-1])
+
+
 async def upload_handler(request):
     if not allowed_request(request) or CONFIG["view_only"]:
         return web.json_response({"error": "forbidden"}, status=403)
-    folder = CONFIG["upload_dir"]
+    try:
+        folder = upload_folder(request)
+    except (OSError, ValueError):
+        return web.json_response({"error": "This folder cannot be used"}, status=400)
     folder.mkdir(parents=True, exist_ok=True)
+    touch(known.allowed(request.headers.get("X-Device"))["id"])
     reader = await request.multipart()
-    saved = []
+    saved, tops = [], {}
     while True:
         part = await reader.next()
         if part is None:
             break
         if not part.filename:
             continue
-        dest = unique_path(folder, part.filename)
+        dest = upload_target(folder, part.filename, tops)
         with open(dest, "wb") as fh:
             while True:
                 chunk = await part.read_chunk(1 << 20)
@@ -1108,6 +1405,16 @@ async def upload_handler(request):
         saved.append(dest.name)
         print(f"[upload] saved {dest}")
     return web.json_response({"saved": saved, "dir": str(folder)})
+
+
+async def share_handler(request):
+    """Something shared to PhoneDesk from another app. The page's service worker normally keeps it and
+    sends it with the key; this only runs when the browser posted here directly."""
+    return web.HTTPSeeOther("/?share=0")
+
+
+async def worker_handler(request):
+    return web.FileResponse(STATIC / "sw.js", headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
 async def fast_handler(request):
@@ -1141,6 +1448,9 @@ def make_app():
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/term", term_handler)
     app.router.add_get("/sound", sound_handler)
+    app.router.add_get("/device", phone_device_handler)
+    app.router.add_get("/sw.js", worker_handler)
+    app.router.add_post("/share", share_handler)
     app.router.add_get("/download/{ticket}", download_handler)
     app.router.add_get("/api/fast", fast_handler)
     app.router.add_post("/upload", upload_handler)
@@ -1148,6 +1458,7 @@ def make_app():
     app.on_response_prepare.append(no_stale_files)
     app.on_shutdown.append(on_shutdown)
     app.cleanup_ctx.append(watch_devices)
+    app.cleanup_ctx.append(drop_idle)
     return app
 
 
@@ -1189,14 +1500,15 @@ def env_flag(env, name, default=False):
     sys.exit(f"[!] {name} in .env must be true or false, not {value!r}")
 
 
-def save_key(key):
-    """Writes the key into .env (created from .env.example when missing), keeping all other lines."""
+def save_env(values):
+    """Writes NAME=value lines into .env (created from .env.example when missing), keeping all others."""
     source = ENV_FILE if ENV_FILE.exists() else ENV_EXAMPLE
     text = source.read_text(encoding="utf-8-sig") if source.exists() else ""
-    line = f"PHONEDESK_KEY={key}"
-    text, found = re.subn(r"(?m)^[ \t]*PHONEDESK_KEY[ \t]*=.*$", line, text, count=1)
-    if not found:
-        text = f"{text.rstrip()}\n{line}\n".lstrip()
+    for name, value in values.items():
+        line = f"{name}={value}"
+        text, found = re.subn(rf"(?m)^[ \t]*{name}[ \t]*=.*$", lambda _m: line, text, count=1)
+        if not found:
+            text = f"{text.rstrip()}\n{line}\n".lstrip()
     ENV_FILE.touch(mode=0o600)
     if os.name == "posix":
         ENV_FILE.chmod(0o600)  # also when the user made the file by hand
@@ -1210,7 +1522,7 @@ def load_key(env, renew):
     if renew or not key:
         old = "" if renew or not OLD_TOKEN_FILE.exists() else OLD_TOKEN_FILE.read_text().strip()
         key = old or secrets.token_urlsafe(12)
-        save_key(key)
+        save_env({"PHONEDESK_KEY": key})
         OLD_TOKEN_FILE.unlink(missing_ok=True)
     if not re.fullmatch(r"[A-Za-z0-9_-]{12,}", key):
         sys.exit("[!] PHONEDESK_KEY needs at least 12 letters, digits, - or _ "
@@ -1218,8 +1530,15 @@ def load_key(env, renew):
     return key
 
 
+def remember_public(base):
+    try:
+        PUBLIC_FILE.write_text(base + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def show_link(title, base):
-    if not sys.stdout.isatty():  # running as a service: the key must not end up in the system log
+    if not (sys.stdout and sys.stdout.isatty()):  # a service or pythonw: keep the key out of logs
         print(f" {title} {base} (run ./start.sh in a terminal to see the full link)", flush=True)
         return
     url = f"{base}/#k={CONFIG['token']}"  # after '#': browsers never send this part to a server
@@ -1321,6 +1640,7 @@ class Tunnel:
             if m:
                 if not self.funnel_ok:
                     show_link("From ANY network, no app needed (always the same link):", m.group(0))
+                    remember_public(m.group(0))
                 self.funnel_ok = True
                 self.funnel_known.set()
         if not self.stopping:
@@ -1367,11 +1687,25 @@ class Tunnel:
         self.funnel_known.wait(30)
         if not self.funnel_ok:
             show_link("From ANY network, no app needed (link changes on every start):", url)
+            remember_public(url)
 
     def stop(self):
         self.stopping = True
         for proc in self.procs.values():
             proc.terminate()
+
+
+def lower_priority():
+    """Other programs on the PC come first when the CPU is busy; while it is not, PhoneDesk runs at full
+    speed. Set before any thread starts, so that all of them (and the tunnels) inherit it."""
+    try:
+        if PLATFORM == "win":
+            import psutil
+            psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+        else:
+            os.nice(5)
+    except Exception as exc:
+        print(f"[!] Could not lower the priority: {exc}")
 
 
 def manage_from_terminal(args):
@@ -1434,20 +1768,35 @@ def main():
     CONFIG["view_only"] = args.view_only
     CONFIG["notify"] = env_flag(env, "PHONEDESK_NOTIFY", True)
     CONFIG["terminal"] = args.terminal and terminal.AVAILABLE and not args.view_only
+    CONFIG["keep_awake"] = not args.allow_sleep
+    CONFIG["low_priority"] = env_flag(env, "PHONEDESK_LOW_PRIORITY", True)
+    try:
+        minutes = int(env.get("PHONEDESK_IDLE_MINUTES") or 30)
+    except ValueError:
+        sys.exit("[!] PHONEDESK_IDLE_MINUTES in .env must be a number of minutes (0 = never)")
+    CONFIG["idle_minutes"] = min(IDLE_CHOICES, key=lambda c: abs(c - minutes))
     if args.upload_dir:
         CONFIG["upload_dir"] = Path(args.upload_dir).expanduser()
     if env.get("PHONEDESK_FILES_DIR"):
         CONFIG["files_dir"] = Path(env["PHONEDESK_FILES_DIR"]).expanduser()
 
     if port_in_use(args.host, args.port):
-        print(f"PhoneDesk (or another program) is already running on port {args.port}.")
+        if args.new_key:
+            sys.exit("The new key is saved. Restart PhoneDesk to use it (./autostart.sh restart),\n"
+                     "then run ./start.sh to see the new links.")
+        print(f"PhoneDesk is already running (port {args.port}). Your links:")
         show_link("On the same Wi-Fi:", f"http://{lan_ip()}:{args.port}")
         if args.remote and (link := funnel_link()):
             show_link("From ANY network, no app needed (always the same link):", link)
+        elif args.remote and PUBLIC_FILE.exists():
+            show_link("From ANY network, no app needed (link changes on every start):",
+                      PUBLIC_FILE.read_text(encoding="utf-8").strip())
         sys.exit(1)
     if args.remote and not (shutil.which("cloudflared") or shutil.which("tailscale")):
         sys.exit("[!] --remote needs tailscale or cloudflared on this PC")
 
+    if CONFIG["low_priority"]:
+        lower_priority()
     print("PhoneDesk is starting" + (" (VIEW ONLY)" if args.view_only else ""))
     if WAYLAND:
         desktop = mouse = wayland.WaylandDesktop(PORTAL_TOKEN_FILE, stay_awake=not args.allow_sleep)
@@ -1460,6 +1809,7 @@ def main():
     print(" Press Ctrl+C to stop.\n", flush=True)
     if hasattr(signal, "SIGHUP"):  # terminal window closed: stop cleanly, do not leave tunnels behind
         signal.signal(signal.SIGHUP, signal.default_int_handler)
+    PUBLIC_FILE.unlink(missing_ok=True)
     tunnel = Tunnel(args.port) if args.remote else None
     try:
         web.run_app(make_app(), host=args.host, port=args.port, print=None)

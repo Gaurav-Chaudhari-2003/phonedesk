@@ -14,7 +14,7 @@ const Term = {
   async show() {
     this.open = true;
     $('#term').hidden = false;
-    send({ t: 'pause', on: true }); // no screen pictures while nobody sees them
+    sendPause(); // no screen pictures while nobody sees them
     if (!this.x) {
       try { await this.load(); } catch (e) { this.hide(); return toast('Could not load the terminal, try again'); }
     }
@@ -31,7 +31,7 @@ const Term = {
     resetKbd();
     takeMods();
     if (this.ws) this.ws.close();
-    send({ t: 'pause', on: false });
+    sendPause();
   },
 
   async load() { // only fetched when the terminal is first used
@@ -103,7 +103,7 @@ const Term = {
     sock.onclose = (e) => {
       if (this.ws !== sock) return;
       $('#termDot').classList.remove('on');
-      if (this.open && e.code !== 4403 && e.code !== 4404) setTimeout(() => { if (this.open) this.connect(); }, 1500);
+      if (this.open && ![4403, 4404, 4408].includes(e.code)) setTimeout(() => { if (this.open) this.connect(); }, 1500);
     };
   },
 

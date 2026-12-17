@@ -1,8 +1,42 @@
 #!/usr/bin/env bash
-# Linux: start PhoneDesk by itself after every login, and again whenever it stops unexpectedly.
+# Start PhoneDesk by itself after every login, and again whenever it stops unexpectedly.
 #   ./autostart.sh install | remove | status | restart | logs
-# Options such as "any network" come from .env (PHONEDESK_REMOTE=true).
+# ./start.sh does "install" for you during the setup. Options such as "any network" come from .env.
 cd "$(dirname "$0")" || exit 1
+
+if [ "$(uname)" = Darwin ]; then  # macOS: a LaunchAgent
+  LABEL=io.github.phonedesk
+  PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+  case "$1" in
+    install)
+      mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+      cat > "$PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>$PWD/start.sh</string></array>
+  <key>WorkingDirectory</key><string>$PWD</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>EnvironmentVariables</key><dict><key>PYTHONUNBUFFERED</key><string>1</string></dict>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/PhoneDesk.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/PhoneDesk.log</string>
+</dict></plist>
+PLIST
+      launchctl unload "$PLIST" 2>/dev/null
+      launchctl load -w "$PLIST" || exit 1
+      echo "PhoneDesk is running and starts after every login. For your link run: ./start.sh"
+      ;;
+    remove) launchctl unload -w "$PLIST" 2>/dev/null; rm -f "$PLIST"; echo "PhoneDesk no longer starts by itself." ;;
+    status) launchctl list | grep "$LABEL" || echo "not running" ;;
+    restart) launchctl kickstart -k "gui/$(id -u)/$LABEL" ;;
+    logs) tail -n 50 "$HOME/Library/Logs/PhoneDesk.log" ;;
+    *) echo "Usage: ./autostart.sh install | remove | status | restart | logs"; exit 1 ;;
+  esac
+  exit
+fi
+
 NAME=phonedesk.service
 UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$NAME"
 

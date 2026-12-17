@@ -11,7 +11,7 @@
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
-<link rel="stylesheet" href="/static/style.css?v=6">
+<link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
 <main id="stage">
@@ -42,33 +42,18 @@
   <div class="grid" id="fnGrid"></div>
 </section>
 
-<section class="sheet" id="sheetMore" hidden>
-  <h3>Control</h3>
-  <div class="seg" id="modeSeg">
-    <button data-mode="trackpad">🖱️ Trackpad</button>
-    <button data-mode="touch">👆 Direct touch</button>
-  </div>
-  <label>Pointer speed <output id="speedOut"></output><input type="range" id="speed" min="0.5" max="4" step="0.1"></label>
-
-  <label class="sel">Always sideways (landscape) <input type="checkbox" id="land"></label>
-  <label class="sel">Keep the buttons beside the picture <input type="checkbox" id="pin"></label>
-
-  <h3>Picture</h3>
-  <label class="sel">Screen <select id="monitor"></select></label>
-  <label>Quality <output id="qualityOut"></output><input type="range" id="quality" min="30" max="95" step="5"></label>
-  <label>Resolution <output id="scaleOut"></output><input type="range" id="scale" min="0.25" max="1" step="0.05"></label>
-  <label>Max FPS <output id="fpsOut"></output><input type="range" id="fps" min="2" max="30" step="1"></label>
+<section class="sheet" id="sheetTools" hidden>
+  <h3>Files</h3>
   <div class="seg">
-    <button data-preset="saver">Data saver</button>
-    <button data-preset="balanced">Balanced</button>
-    <button data-preset="sharp">Sharp</button>
+    <button id="uploadBtn">📤 Send files</button>
+    <button id="folderBtn">📁 Send a folder</button>
   </div>
-
-  <h3>Files &amp; clipboard</h3>
-  <button class="wideBtn" id="uploadBtn">📤 Send files to PC</button>
-  <button class="wideBtn" id="filesBtn">📥 Get files from the PC</button>
+  <button class="wideBtn" id="filesBtn">📂 Files on the PC (get, or send into a folder)</button>
   <input type="file" id="fileInput" multiple hidden>
+  <input type="file" id="folderInput" webkitdirectory multiple hidden>
   <div id="uploadProg" hidden><div></div></div>
+
+  <h3>Clipboard</h3>
   <textarea id="clipText" rows="3" placeholder="Text to send, or the PC clipboard appears here"></textarea>
   <div class="seg">
     <button id="clipGet">⬇️ PC clipboard</button>
@@ -77,21 +62,73 @@
     <button id="clipCopy">📋 Copy</button>
   </div>
 
+  <h3>Sound, microphone, camera</h3>
+  <button class="wideBtn" id="soundBtn">🔈 Play the PC's sound here</button>
+  <button class="wideBtn" id="micBtn">🎤 Use this phone as the PC's microphone</button>
+  <div class="seg" id="camRow">
+    <button id="camBtn">📷 Use this phone as the PC's camera</button>
+    <button id="camFlip" hidden>🔄 Other camera</button>
+  </div>
+  <video id="camView" muted playsinline hidden></video>
+  <p class="note" id="devNote"></p>
+</section>
+
+<section class="sheet" id="sheetSet" hidden>
+  <h3>Control</h3>
+  <div class="seg" id="modeSeg">
+    <button data-mode="trackpad">🖱️ Trackpad</button>
+    <button data-mode="touch">👆 Direct touch</button>
+  </div>
+  <label>Pointer speed <output id="speedOut"></output><input type="range" id="speed" min="0.5" max="4" step="0.1"></label>
+
+  <h3>Screen of the phone</h3>
+  <label class="sel">Always sideways (landscape) <input type="checkbox" id="land"></label>
+  <label class="sel">Keep the buttons beside the picture <input type="checkbox" id="pin"></label>
+  <button class="wideBtn" id="fullBtn">⛶ Full screen</button>
+
+  <h3>Picture</h3>
+  <div class="seg">
+    <button data-preset="saver">Data saver</button>
+    <button data-preset="balanced">Balanced</button>
+    <button data-preset="sharp">Sharp</button>
+  </div>
+  <label class="sel">Screen <select id="monitor"></select></label>
+  <label>Quality <output id="qualityOut"></output><input type="range" id="quality" min="30" max="95" step="5"></label>
+  <label>Resolution <output id="scaleOut"></output><input type="range" id="scale" min="0.25" max="1" step="0.05"></label>
+  <label>Max FPS <output id="fpsOut"></output><input type="range" id="fps" min="2" max="30" step="1"></label>
+  <label class="sel">Smooth video for moving pictures <input type="checkbox" id="video"></label>
+
+  <h3>Save the PC's power</h3>
+  <label class="sel">Stop the picture while this phone is put away <input type="checkbox" id="hidePause"></label>
+  <label class="sel pcset">Disconnect phones that are not used for <select id="idle_minutes"></select></label>
+  <label class="sel pcset">Low priority: other programs on the PC come first (after a restart of PhoneDesk) <input type="checkbox" id="low_priority"></label>
+
+  <h3>The PC <small class="note">(for all phones)</small></h3>
+  <label class="sel pcset" id="terminalSet">Allow the terminal <input type="checkbox" id="terminal"></label>
+  <label class="sel pcset">Notify on the PC when a phone connects <input type="checkbox" id="notify"></label>
+  <label class="sel pcset" id="awakeSet">Keep the PC awake, so that it stays reachable <input type="checkbox" id="keep_awake"></label>
+
   <h3>Phones that may connect</h3>
   <div id="phones"></div>
 
-  <h3>Other</h3>
-  <div class="seg">
-    <button id="fullBtn">⛶ Full screen</button>
-    <button id="keyBtn">🔑 Change key</button>
-  </div>
+  <h3>Access</h3>
+  <button class="wideBtn" id="keyBtn">🔑 Change the access key</button>
 </section>
 
 <button id="handle" aria-label="Show the buttons"><i></i>‹</button>
 <section class="sheet" id="sheetPc" hidden>
   <h3>This PC</h3>
   <div id="pcStat"></div>
-  <button class="wideBtn" id="soundBtn">🔈 Play the PC's sound here</button>
+  <div id="mediaBox">
+    <h3>Playing on the PC</h3>
+    <div id="nowPlaying"></div>
+    <div class="seg" id="mediaSeg">
+      <button data-media="previous">⏮</button>
+      <button data-media="play_pause" id="playBtn">⏯</button>
+      <button data-media="next">⏭</button>
+    </div>
+    <div class="vol"><button data-media="mute" id="muteBtn">🔊</button><input type="range" id="volume" min="0" max="1" step="0.02"></div>
+  </div>
   <h3>My buttons</h3>
   <div class="grid wide" id="myGrid"></div>
   <h3>Power</h3>
@@ -108,6 +145,7 @@
 
 <section class="sheet" id="sheetFiles" hidden>
   <div class="phone"><div id="filePath"></div><button id="fileUp">⬆ Up</button></div>
+  <div class="seg"><button id="fileHere">📤 Send files here</button><button id="fileZip">🗜 Get this folder (zip)</button></div>
   <div id="fileList"></div>
 </section>
 
@@ -123,7 +161,8 @@
   <button data-act="zoom" id="btnZoom"><b>🔍</b><span>Zoom</span></button>
   <button data-act="term" id="btnTerm" hidden><b>💻</b><span>Terminal</span></button>
   <button data-act="pc"><b>⚡</b><span>PC</span></button>
-  <button data-act="more"><b>⚙️</b><span>More</span></button>
+  <button data-act="tools"><b>🧰</b><span>Tools</span></button>
+  <button data-act="set"><b>⚙️</b><span>Settings</span></button>
 </nav>
 
 <section id="term" hidden>
@@ -158,8 +197,9 @@
 </section>
 
 <div id="toast"></div>
-<script src="/static/app.js?v=6"></script>
-<script src="/static/pc.js?v=6"></script>
-<script src="/static/terminal.js?v=6"></script>
+<script src="/static/app.js?v=7"></script>
+<script src="/static/pc.js?v=7"></script>
+<script src="/static/phone.js?v=7"></script>
+<script src="/static/terminal.js?v=7"></script>
 </body>
 </html>

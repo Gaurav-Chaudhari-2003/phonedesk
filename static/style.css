@@ -231,3 +231,22 @@ button.phone { width: 100%; background: none; border: 0; border-bottom: 1px soli
   text-align: center; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 10;
 }
 #toast.show { opacity: 1; }
+
+/* settings, tools, media */
+.sheet h3 small, .note { text-transform: none; letter-spacing: 0; font-weight: normal; color: var(--muted); font-size: 12px; }
+.note:empty { display: none; }
+label.sel { gap: 10px; }
+label.sel[hidden], .seg[hidden], .wideBtn[hidden] { display: none; }
+.wideBtn.on, .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+#camView { width: 100%; max-height: 180px; border-radius: 10px; background: #000; margin-top: 6px; object-fit: contain; }
+#camView[hidden] { display: none; }
+#nowPlaying { padding: 2px 2px 4px; font-size: 14px; overflow-wrap: anywhere; }
+#nowPlaying small { display: block; color: var(--muted); font-size: 12px; }
+#mediaSeg button { font-size: 18px; }
+.vol { display: flex; align-items: center; gap: 8px; }
+.vol button { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; min-width: 46px; min-height: 40px; font-size: 16px; }
+.vol input[type=range] { flex: 1; margin: 0; }
+.vol.keys { justify-content: space-between; }
+.vol.keys button { flex: 1; }
+.vol input[hidden] { display: none; }
+#sheetFiles .seg { margin: 4px 0 6px; }

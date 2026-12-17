@@ -36,7 +36,10 @@ KEYS = {
 
 
 # GPU buffers first: with plain memory GNOME sends no frames while an app is full screen.
+# At most 30 frames a second (the phone never shows more): the desktop then copies no frames
+# for us that nobody would see.
 CONVERTERS = [
+    "video/x-raw(memory:DMABuf),max-framerate=30/1 ! glupload ! glcolorconvert ! gldownload",
     "video/x-raw(memory:DMABuf) ! glupload ! glcolorconvert ! gldownload",
     "videoconvert",
 ]
@@ -65,6 +68,8 @@ class Screen:
         self.pipe = None
         for convert in CONVERTERS:
             if self._play(convert):
+                if convert != CONVERTERS[0]:
+                    print(f"[..] Screen picture through: {convert}")
                 break
         else:
             print("[!] The desktop gives no picture yet")
@@ -106,6 +111,11 @@ class Screen:
 
 
 class WaylandDesktop:
+    """Screen sharing runs only while a phone is watching: without one the desktop copies no frames
+    for us and PhoneDesk uses next to no CPU. It starts again within about a second."""
+
+    IDLE_CLOSE = 15  # seconds without anybody watching before screen sharing stops
+
     def __init__(self, token_file: Path, stay_awake=True):
         Gst.init(None)
         self.token_file = token_file
@@ -123,12 +133,15 @@ class WaylandDesktop:
         self.clip_sent = threading.Event()  # an app has read our clipboard text
         self.closed = threading.Event()
         self.first_result = threading.Event()
+        self.users = 0  # phones that want the picture right now
+        self.idle_since = time.monotonic()
+        self.changed = threading.Event()  # users changed or the desktop closed the session
+        self.inhibit = None  # cookie while the PC is kept awake
         threading.Thread(target=GLib.MainLoop().run, daemon=True, name="glib").start()
         self._subscribe("org.freedesktop.portal.Session", "Closed", self._on_closed)
         self._subscribe(CLIP, "SelectionTransfer", self._on_transfer)
         self._subscribe(CLIP, "SelectionOwnerChanged", self._on_owner)
-        if stay_awake:
-            self._stay_awake()
+        self.stay_awake(stay_awake)
         threading.Thread(target=self._keep_session, daemon=True, name="portal").start()
 
     # ---------------------------------------------------------------- D-Bus helpers
@@ -171,15 +184,28 @@ class WaylandDesktop:
             raise RuntimeError(f"{method} was refused by the desktop (code {code})")
         return result
 
-    def _stay_awake(self):
+    def stay_awake(self, on):
         """A locked or sleeping PC stops remote control, so block idle + suspend while we run."""
         try:
-            self.conn.call_sync(
-                "org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager",
-                "Inhibit", GLib.Variant("(susu)", ("PhoneDesk", 0, "Remote control is on", 4 | 8)),
-                None, Gio.DBusCallFlags.NONE, 5000, None)
+            if on and self.inhibit is None:
+                self.inhibit = self.conn.call_sync(
+                    "org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager",
+                    "Inhibit", GLib.Variant("(susu)", ("PhoneDesk", 0, "Remote control is on", 4 | 8)),
+                    None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+            elif not on and self.inhibit is not None:
+                cookie, self.inhibit = self.inhibit, None
+                self.conn.call_sync(
+                    "org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager",
+                    "Uninhibit", GLib.Variant("(u)", (cookie,)), None, Gio.DBusCallFlags.NONE, 5000, None)
         except GLib.Error as exc:
-            print(f"[!] Could not keep the PC awake: {exc.message}")
+            print(f"[!] Could not change whether the PC stays awake: {exc.message}")
+
+    def want(self, delta):
+        """A phone starts (+1) or stops (-1) watching. Called from the web server's thread."""
+        self.users += delta
+        if self.users <= 0:
+            self.idle_since = time.monotonic()
+        self.changed.set()
 
     # ---------------------------------------------------------------- session
     def _locked(self):
@@ -191,12 +217,19 @@ class WaylandDesktop:
             return False
 
     def _keep_session(self):
+        first = True  # the first time even without a phone, so that a missing permission shows at once
         while True:
+            if not first and self.users <= 0:
+                self.status = "Starting screen sharing…"
+                self.changed.wait()
+                self.changed.clear()
+                continue
             if self._locked():
                 self.status = "The PC is locked. Unlock it to continue"
                 time.sleep(2)
                 continue
-            self.status = "Waiting for permission on the PC"
+            self.status = ("Starting screen sharing…" if self.token_file.exists()
+                           else "Waiting for permission on the PC")
             self.closed.clear()
             try:
                 self._open_session()
@@ -210,12 +243,28 @@ class WaylandDesktop:
                 self._drop()
                 time.sleep(5)
                 continue
-            print("[ok] Screen sharing and control are on")
+            if first:
+                print("[ok] Screen sharing and control are on")
+            first = False
             self.first_result.set()
-            self.closed.wait()
-            print("[!] The desktop stopped screen sharing (screen locked?)")
+            if self._serve():
+                print("[!] The desktop stopped screen sharing (screen locked?)")
+                time.sleep(1)
             self._drop()
-            time.sleep(1)
+
+    def _serve(self):
+        """Waits while the session is in use. True when the desktop ended it, False when idle."""
+        while True:
+            if self.closed.is_set():
+                return True
+            if self.users > 0:
+                self.changed.wait()
+            else:
+                left = self.idle_since + self.IDLE_CLOSE - time.monotonic()
+                if left <= 0:
+                    return False
+                self.changed.wait(left)
+            self.changed.clear()
 
     def _open_session(self):
         res = self._request(REMOTE, "CreateSession", "(a{sv})", options={
@@ -264,6 +313,7 @@ class WaylandDesktop:
     def _on_closed(self, obj, _params):
         if obj == self.session:
             self.closed.set()
+            self.changed.set()
 
     # ---------------------------------------------------------------- screen
     def monitors(self):

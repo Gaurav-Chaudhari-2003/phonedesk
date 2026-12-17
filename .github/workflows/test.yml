@@ -17,3 +17,13 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -r requirements.txt
       - run: python -m unittest discover tests -v
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: JavaScript syntax
+        run: for f in static/*.js; do node --check "$f"; done
+      - name: Shell syntax
+        run: bash -n start.sh autostart.sh
+      - name: Web app manifest
+        run: python3 -c "import json; json.load(open('static/manifest.json'))"

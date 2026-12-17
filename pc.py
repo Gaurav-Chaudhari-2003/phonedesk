@@ -135,3 +135,88 @@ class Buttons:
         if cmd is None:
             return "This button does not exist any more"
         return start(["cmd", "/c", cmd] if WINDOWS else [os.environ.get("SHELL") or "/bin/sh", "-c", cmd])
+
+
+# ---- what is playing on the PC (Linux: MPRIS, which browsers and media players offer)
+MPRIS = "org.mpris.MediaPlayer2"
+
+
+def _session_bus():
+    try:
+        from gi.repository import Gio, GLib
+        return Gio.bus_get_sync(Gio.BusType.SESSION, None), Gio, GLib
+    except Exception:
+        return None, None, None
+
+
+def _player():
+    """(bus, name, properties) of the player to show: the one playing, else a paused one, else any."""
+    bus, Gio, GLib = _session_bus() if LINUX else (None, None, None)
+    if not bus:
+        return None, None, {}
+    try:
+        names = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames",
+                              None, None, Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+    except GLib.Error:
+        return None, None, {}
+    best, rank = (None, {}), 9
+    for name in (n for n in names if n.startswith(MPRIS + ".")):
+        try:
+            props = bus.call_sync(name, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "GetAll",
+                                  GLib.Variant("(s)", (MPRIS + ".Player",)), None, Gio.DBusCallFlags.NONE, 1000,
+                                  None).unpack()[0]
+        except GLib.Error:
+            continue
+        r = {"Playing": 0, "Paused": 1}.get(props.get("PlaybackStatus"), 2)
+        if r < rank:
+            best, rank = (name, props), r
+    return bus, best[0], best[1]
+
+
+def _volume():
+    try:
+        out = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True,
+                             timeout=3).stdout  # "Volume: 0.45 [MUTED]"
+        return round(float(out.split()[1]), 2), "MUTED" in out
+    except (OSError, IndexError, ValueError, subprocess.SubprocessError):
+        return None, False
+
+
+def media_state():
+    """What plays right now and how loud, as far as this PC tells."""
+    _, name, props = _player()
+    meta = props.get("Metadata", {})
+    artist = meta.get("xesam:artist") or []
+    volume, muted = _volume() if LINUX and shutil.which("wpctl") else (None, False)
+    return {"player": bool(name), "title": str(meta.get("xesam:title", "")),
+            "artist": ", ".join(artist) if isinstance(artist, list) else str(artist),
+            "playing": props.get("PlaybackStatus") == "Playing", "volume": volume, "muted": muted}
+
+
+MEDIA_CALLS = {"play_pause": "PlayPause", "next": "Next", "previous": "Previous"}
+
+
+def media_do(what, value=None):
+    """Controls the player or the volume. False when this PC cannot do it this way: then the caller
+    presses the media keys instead."""
+    if what in MEDIA_CALLS:
+        bus, name, _ = _player()
+        if not name:
+            return False
+        from gi.repository import Gio
+        try:
+            bus.call_sync(name, "/org/mpris/MediaPlayer2", MPRIS + ".Player", MEDIA_CALLS[what], None, None,
+                          Gio.DBusCallFlags.NONE, 2000, None)
+            return True
+        except Exception:
+            return False
+    if not (LINUX and shutil.which("wpctl")):
+        return False
+    if what == "volume":
+        level = min(max(float(value), 0.0), 1.0)
+        cmd = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{level:.2f}"]
+    elif what == "mute":
+        cmd = ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]
+    else:
+        return False
+    return subprocess.run(cmd, capture_output=True, timeout=3).returncode == 0

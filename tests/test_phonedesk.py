@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -118,9 +119,68 @@ class Files(unittest.TestCase):
             with mock.patch.dict(server.CONFIG, files_dir=root):
                 self.assertEqual([i["n"] for i in server.list_folder("")["items"]], ["docs"])
                 self.assertEqual(server.make_ticket("docs/a.txt")["t"], "ticket")
-                for bad in (".ssh/key", "../outside.txt", "docs/../.ssh/key", "docs", "missing"):
+                self.assertEqual(server.make_ticket("docs")["name"], "docs.zip")  # a folder comes as a zip
+                for bad in (".ssh/key", "../outside.txt", "docs/../.ssh/key", ".ssh", "..", "missing"):
                     self.assertEqual(server.make_ticket(bad)["t"], "error", bad)
                 self.assertIn("error", server.list_folder(".."))
+
+
+class FolderDownload(unittest.IsolatedAsyncioTestCase):
+    async def test_zip_has_the_visible_files_only(self):
+        from aiohttp import web
+        from aiohttp.test_utils import TestClient, TestServer
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "home"
+            (root / "pics" / "2024").mkdir(parents=True)
+            (root / "pics" / ".cache").mkdir()
+            (root / "pics" / ".cache" / "x").write_text("hidden")
+            (root / "pics" / ".hidden.txt").write_text("hidden")
+            (root / "pics" / "a.txt").write_text("A")
+            big = os.urandom(3 << 20)  # bigger than one piece of the stream
+            (root / "pics" / "2024" / "b.bin").write_bytes(big)
+            (Path(tmp) / "secret.txt").write_text("outside")
+            try:
+                (root / "pics" / "link.txt").symlink_to(Path(tmp) / "secret.txt")
+            except OSError:
+                pass  # Windows without the right to make links
+            with mock.patch.dict(server.CONFIG, files_dir=root):
+                ticket = server.make_ticket("pics")
+                app = web.Application()
+                app.router.add_get("/download/{ticket}", server.download_handler)
+                async with TestClient(TestServer(app)) as client:
+                    res = await client.get("/download/" + ticket["id"])
+                    self.assertEqual(res.status, 200)
+                    data = await res.read()
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            self.assertEqual(sorted(zf.namelist()), ["2024/b.bin", "a.txt"])
+            self.assertEqual(zf.read("2024/b.bin"), big)
+
+
+class Upload(unittest.TestCase):
+    def test_folders_are_kept_and_nothing_leaves_the_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            (dest / "Photos").mkdir()  # already there: the new one gets its own name
+            tops = {}
+            a = server.upload_target(dest, "Photos/2024/a.jpg", tops)
+            b = server.upload_target(dest, "Photos/b.jpg", tops)
+            c = server.upload_target(dest, "../../etc/passwd", tops)
+            d = server.upload_target(dest, "/", tops)
+            self.assertEqual(a, dest / "Photos (1)" / "2024" / "a.jpg")
+            self.assertEqual(b, dest / "Photos (1)" / "b.jpg")
+            self.assertEqual(c, dest / "etc" / "passwd")
+            self.assertEqual(d, dest / "file")
+
+
+class Settings(unittest.TestCase):
+    def test_saving_keeps_the_other_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            env.write_text("# my notes\nPHONEDESK_KEY=abcdefghijkl\nPHONEDESK_TERMINAL=true\n")
+            with mock.patch.object(server, "ENV_FILE", env):
+                server.save_env({"PHONEDESK_TERMINAL": "false", "PHONEDESK_IDLE_MINUTES": "15"})
+            self.assertEqual(env.read_text(), "# my notes\nPHONEDESK_KEY=abcdefghijkl\nPHONEDESK_TERMINAL=false\n"
+                                              "PHONEDESK_IDLE_MINUTES=15\n")
 
 
 class Buttons(unittest.TestCase):

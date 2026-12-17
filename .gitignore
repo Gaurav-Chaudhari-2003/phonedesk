@@ -4,9 +4,11 @@
 !.env.example
 .token
 .portal_token
+.public_url
 devices.json
 devices.tmp
 buttons.json
 
 .venv/
 __pycache__/
+tools/
