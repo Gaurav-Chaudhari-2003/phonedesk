@@ -9,6 +9,7 @@
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![Linux | Windows | macOS](https://img.shields.io/badge/PC-Linux%20%7C%20Windows%20%7C%20macOS-555)
 ![Idle CPU 0%](https://img.shields.io/badge/idle%20CPU-0%25-2ea44f)
+[![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa)](https://github.com/sponsors/Gaurav-Chaudhari-2003)
 
 **English** | [Hinglish](README.hi.md) | [Website](https://gaurav-chaudhari-2003.github.io/phonedesk/)
 
@@ -233,6 +234,7 @@ Cloudflare needed. Want it? [Join the waitlist](https://github.com/Gaurav-Chaudh
 ## Contributing
 
 Bug reports, tests on Windows and macOS, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+If PhoneDesk saves you time, you can [sponsor its development](https://github.com/sponsors/Gaurav-Chaudhari-2003) ❤️.
 Found a security problem? Please read [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
 ## License

@@ -7,6 +7,7 @@
 [![Tests](https://github.com/Gaurav-Chaudhari-2003/phonedesk/actions/workflows/test.yml/badge.svg)](https://github.com/Gaurav-Chaudhari-2003/phonedesk/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)
+[![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa)](https://github.com/sponsors/Gaurav-Chaudhari-2003)
 
 [English](README.md) | **Hinglish** | [Website](https://gaurav-chaudhari-2003.github.io/phonedesk/)
 
