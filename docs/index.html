@@ -41,6 +41,12 @@
   ol { color: var(--muted); } ol b { color: var(--text); }
   .pro { text-align: center; background: linear-gradient(135deg, #172238, #161a22); border: 1px solid #2c4170; border-radius: 18px; padding: 34px 24px; margin-top: 72px; }
   .pro h2 { margin-top: 0; }
+  .spons { text-align: center; background: linear-gradient(135deg, #2a1730, #161a22); border: 1px solid #6b2f5f; border-radius: 18px; padding: 34px 24px; margin-top: 20px; }
+  .spons h2 { margin-top: 0; }
+  .spons .cards { text-align: left; margin: 0 0 24px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .spons .card b span { color: #ea4aaa; }
+  .names { margin: 0 0 22px; font-weight: 600; }
+  .btn.heart { background: #ea4aaa; border-color: #ea4aaa; color: #fff; }
   footer { text-align: center; color: var(--muted); font-size: 14px; padding: 56px 0 40px; }
   .note { color: var(--muted); font-size: 14px; }
 </style>
@@ -54,7 +60,7 @@
     <div class="btns">
       <a class="btn main" href="https://github.com/Gaurav-Chaudhari-2003/phonedesk#quick-start">Get it free</a>
       <a class="btn" href="https://github.com/Gaurav-Chaudhari-2003/phonedesk">★ Star on GitHub</a>
-      <a class="btn" href="https://github.com/sponsors/Gaurav-Chaudhari-2003">♥ Sponsor</a>
+      <a class="btn" href="#sponsors">♥ Sponsor</a>
     </div>
   </header>
 
@@ -111,6 +117,23 @@ cd phonedesk
     <p class="sub">We're considering <b>PhoneDesk Pro</b>: a link that never changes, without any Tailscale or Cloudflare
       setup. PhoneDesk itself stays free. If enough people want it, we'll build it.</p>
     <a class="btn main" href="https://github.com/Gaurav-Chaudhari-2003/phonedesk/discussions/1">Join the waitlist</a>
+  </section>
+
+  <section class="spons" id="sponsors">
+    <h2>♥ Sponsors</h2>
+    <p class="sub">PhoneDesk is free and built in spare time. Sponsors keep it free for everyone and pay for testing on
+      more systems.</p>
+    <!-- sponsors -->
+    <p class="names">Be the first sponsor! Your name or your company's logo appears here.</p>
+    <!-- /sponsors -->
+    <div class="cards">
+      <div class="card"><b><span>$2</span> a month · ☕ Supporter</b><p>A coffee every month. Thank you for keeping PhoneDesk free!</p></div>
+      <div class="card"><b><span>$5</span> a month · 🖥️ Backer</b><p>Your name on this page and in the README.</p></div>
+      <div class="card"><b><span>$15</span> a month · 🚀 Champion</b><p>Your name here, and your bug reports and ideas are looked at first.</p></div>
+      <div class="card"><b><span>$50</span> a month · 🏢 Company</b><p>Your company's logo here and in the README, and priority help at work.</p></div>
+    </div>
+    <a class="btn heart" href="https://github.com/sponsors/Gaurav-Chaudhari-2003">♥ Sponsor PhoneDesk</a>
+    <p class="note" style="margin-top:14px">One-time support is welcome too, from $5.</p>
   </section>
 
   <footer>
