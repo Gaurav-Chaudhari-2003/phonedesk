@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)
 
-[English](README.md) | **Hinglish**
+[English](README.md) | **Hinglish** | [Website](https://gaurav-chaudhari-2003.github.io/phonedesk/)
 
 <img src="docs/screenshot-main.jpg" alt="Phone pe PC ka desktop, right side mein PhoneDesk ke button" width="760">
 
@@ -186,6 +186,11 @@ karna padta hai, tabhi screen milti hai.
 **Problem ho to:** link bhool gaye to `./start.sh`; kaali screen to `./autostart.sh restart` aur PC pe dialog accept
 karo; baaki ke liye `./autostart.sh logs` dekho aur
 [issue kholo](https://github.com/Gaurav-Chaudhari-2003/phonedesk/issues).
+
+## PhoneDesk Pro (waitlist)
+
+PhoneDesk muft hai aur rahega. Ek chhota paid add-on soch rahe hain: aisa link jo kabhi na badle, bina Tailscale ya
+Cloudflare setup ke. Chahiye? [Waitlist](https://github.com/Gaurav-Chaudhari-2003/phonedesk/discussions/1) pe 👍 karo.
 
 ## License
 

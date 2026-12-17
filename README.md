@@ -10,7 +10,7 @@
 ![Linux | Windows | macOS](https://img.shields.io/badge/PC-Linux%20%7C%20Windows%20%7C%20macOS-555)
 ![Idle CPU 0%](https://img.shields.io/badge/idle%20CPU-0%25-2ea44f)
 
-**English** | [Hinglish](README.hi.md)
+**English** | [Hinglish](README.hi.md) | [Website](https://gaurav-chaudhari-2003.github.io/phonedesk/)
 
 <img src="docs/screenshot-main.jpg" alt="A PC desktop shown on a phone held sideways, with the PhoneDesk buttons on the right" width="760">
 
@@ -121,7 +121,8 @@ PhoneDesk appears in the phone's Share menu. Shared files are saved on the PC, s
 
 **Microphone and camera** need the *any network* link (https), because browsers allow them only on secure pages. Then pick
 "Phone microphone (PhoneDesk)" or "Phone camera (PhoneDesk)" in your PC app. Apps that use PipeWire see the camera
-(for example Chrome, Firefox, OBS); while the phone's microphone is on, it is the PC's default microphone.
+(for example OBS; browsers may need PipeWire camera support turned on). While the phone's microphone is on, it is
+the PC's default microphone, so every app hears it.
 
 **Your own buttons:** **PC ➜ ＋ Add** runs any command on the PC with one tap.
 
@@ -223,6 +224,11 @@ flowchart LR
   status, power, apps and media keys; [`terminal.py`](terminal.py) runs the shell, drawn with
   [xterm.js](https://xtermjs.org); [`devices.py`](devices.py) keeps the allowed phones.
 - [`static/`](static/) is the phone side, without a build step.
+
+## PhoneDesk Pro (waitlist)
+
+PhoneDesk stays free. We're considering a small paid add-on: a permanent link with zero setup, no Tailscale or
+Cloudflare needed. Want it? [Join the waitlist](https://github.com/Gaurav-Chaudhari-2003/phonedesk/discussions/1) with a 👍.
 
 ## Contributing
 

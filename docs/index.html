@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhoneDesk: use your PC from your phone's browser</title>
+<meta name="description" content="See and control your PC from your phone's browser, from any network. Terminal, files, sound, phone as webcam and microphone. Nothing to install on the phone, 0% CPU when idle. Free and open source.">
+<meta property="og:title" content="PhoneDesk: use your PC from your phone's browser">
+<meta property="og:description" content="No app on the phone. Works on GNOME Wayland. 0% CPU when idle. Free and open source.">
+<meta property="og:image" content="https://gaurav-chaudhari-2003.github.io/phonedesk/screenshot-main.jpg">
+<meta property="og:url" content="https://gaurav-chaudhari-2003.github.io/phonedesk/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0d12">
+<style>
+  :root { --bg: #0b0d12; --panel: #161a22; --panel2: #1f2430; --line: #2a3040; --text: #e7eaf0; --muted: #98a2b3; --accent: #4f8cff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  main { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  header { text-align: center; padding: 64px 0 28px; }
+  h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1.1; margin: 0 0 14px; letter-spacing: -.02em; }
+  h1 span { color: var(--accent); }
+  .lead { font-size: clamp(18px, 2.4vw, 22px); color: var(--muted); max-width: 720px; margin: 0 auto 28px; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 12px 22px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--panel2); }
+  .btn.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .shot { display: block; width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--line); margin: 8px 0 0; }
+  h2 { font-size: 30px; margin: 72px 0 8px; text-align: center; }
+  .sub { text-align: center; color: var(--muted); margin: 0 0 28px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .card b { display: block; font-size: 18px; margin-bottom: 4px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { font-weight: 700; white-space: nowrap; }
+  .big { color: #3fb950; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; overflow-x: auto; font-size: 15px; }
+  ol { color: var(--muted); } ol b { color: var(--text); }
+  .pro { text-align: center; background: linear-gradient(135deg, #172238, #161a22); border: 1px solid #2c4170; border-radius: 18px; padding: 34px 24px; margin-top: 72px; }
+  .pro h2 { margin-top: 0; }
+  footer { text-align: center; color: var(--muted); font-size: 14px; padding: 56px 0 40px; }
+  .note { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Your PC, in your <span>phone's browser</span></h1>
+    <p class="lead">See and control your PC from anywhere. Terminal, files, sound, and your phone as the PC's webcam and
+      microphone. Nothing to install on the phone, and 0&nbsp;% CPU while you don't use it.</p>
+    <div class="btns">
+      <a class="btn main" href="https://github.com/Gaurav-Chaudhari-2003/phonedesk#quick-start">Get it free</a>
+      <a class="btn" href="https://github.com/Gaurav-Chaudhari-2003/phonedesk">★ Star on GitHub</a>
+    </div>
+  </header>
+
+  <img class="shot" src="screenshot-main.jpg" alt="A PC desktop shown on a phone held sideways, with the PhoneDesk buttons on the right" width="1200" height="501">
+
+  <h2>Why PhoneDesk</h2>
+  <p class="sub">Made for people who already have a lot running on their PC.</p>
+  <div class="cards">
+    <div class="card"><b>📱 No app on the phone</b><p>Open a link in Chrome, Safari or Firefox. Add it to the Home screen if you like.</p></div>
+    <div class="card"><b>🐧 Works on GNOME Wayland</b><p>Uses the desktop's own remote-desktop portal, where many remote tools still struggle. Also X11, Windows and macOS.</p></div>
+    <div class="card"><b>🔋 Light on your PC</b><p>Screen capture stops when nobody watches, a still screen costs about 1&nbsp;% of one core, and your own programs always come first.</p></div>
+    <div class="card"><b>🌍 Any network</b><p>Same Wi-Fi, mobile data or another Wi-Fi. No router ports to open, traffic encrypted with HTTPS.</p></div>
+    <div class="card"><b>🔒 Safe by default</b><p>A secret key in the link, and every new phone has to be allowed on the PC once.</p></div>
+    <div class="card"><b>🧩 Self-hosted, open source</b><p>Your screen never goes through our servers. Plain Python and JavaScript, MIT licensed.</p></div>
+  </div>
+
+  <h2>Everything in one place</h2>
+  <p class="sub">Five buttons beside the picture, the rest in one menu.</p>
+  <img class="shot" src="screenshot-panels.jpg" alt="The PC panel with network speed and status, the Tools panel with files and clipboard, and the Settings panel" width="1600" height="449">
+  <div class="cards" style="margin-top:14px">
+    <div class="card"><b>🖱️ Control</b><p>Trackpad or direct touch, right click, drag, pinch to zoom, all keys and shortcuts.</p></div>
+    <div class="card"><b>💻 Terminal</b><p>A real shell in tabs that keeps running when the phone disconnects.</p></div>
+    <div class="card"><b>📁 Files &amp; Share</b><p>Send files or whole folders, download a folder as zip, or Share to PhoneDesk from any app.</p></div>
+    <div class="card"><b>🎤📷 Phone as mic &amp; webcam</b><p>On a Linux PC the phone's microphone works in any app, and its camera in apps that use PipeWire, such as OBS.</p></div>
+    <div class="card"><b>🔊 Sound &amp; media</b><p>Hear the PC on the phone, play, pause, skip and change the volume.</p></div>
+    <div class="card"><b>⚡ PC panel</b><p>CPU, memory, temperature, battery, network and disk speed, power, apps and your own buttons.</p></div>
+  </div>
+
+  <h2>Measured, not promised</h2>
+  <p class="sub">A 2018 laptop (Intel Core i5-8265U), one phone. CPU in % of one core.</p>
+  <table>
+    <tr><th>What happens</th><th>CPU</th><th>Data to the phone</th></tr>
+    <tr><td>No phone connected</td><td class="num big">0 %</td><td>0</td></tr>
+    <tr><td>Phone connected, screen still</td><td class="num">1 %</td><td>0</td></tr>
+    <tr><td>Typing</td><td class="num">16–19 %</td><td>20 KB/s</td></tr>
+    <tr><td>Video playing in a window</td><td class="num">70–87 %</td><td>750 KB/s</td></tr>
+  </table>
+  <p class="note">Memory about 135&nbsp;MB. Office work uses 20–70&nbsp;MB of mobile data per hour.
+    <a href="https://github.com/Gaurav-Chaudhari-2003/phonedesk/blob/main/RESOURCES.md">All measurements and the method</a></p>
+
+  <h2>Set up in one step</h2>
+  <p class="sub">One script installs everything, and PhoneDesk then starts with your PC.</p>
+  <pre>git clone https://github.com/Gaurav-Chaudhari-2003/phonedesk.git
+cd phonedesk
+./start.sh          # Windows: double-click start-windows.bat</pre>
+  <ol>
+    <li><b>Answer a few yes/no questions.</b> Missing parts, Python packages and the link for any network are set up for you.</li>
+    <li><b>Scan the QR code</b> with your phone. The first phone is allowed automatically.</li>
+    <li><b>Done.</b> From now on it starts after every login.</li>
+  </ol>
+
+  <section class="pro">
+    <h2>Want a permanent link with zero setup?</h2>
+    <p class="sub">We're considering <b>PhoneDesk Pro</b>: a link that never changes, without any Tailscale or Cloudflare
+      setup. PhoneDesk itself stays free. If enough people want it, we'll build it.</p>
+    <a class="btn main" href="https://github.com/Gaurav-Chaudhari-2003/phonedesk/discussions/1">Join the waitlist</a>
+  </section>
+
+  <footer>
+    PhoneDesk is free and open source (MIT). Developed on Ubuntu with GNOME on Wayland.<br>
+    <a href="https://github.com/Gaurav-Chaudhari-2003/phonedesk">GitHub</a> ·
+    <a href="https://github.com/Gaurav-Chaudhari-2003/phonedesk/issues">Report a problem</a> ·
+    <a href="https://github.com/Gaurav-Chaudhari-2003/phonedesk/blob/main/SECURITY.md">Security</a>
+  </footer>
+</main>
+</body>
+</html>
