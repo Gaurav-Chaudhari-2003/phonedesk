@@ -1,196 +1,191 @@
+<div align="center">
+
 # PhoneDesk 📱➜🖥️
+
+**Apna PC phone ke browser se chalao. Kahin se bhi, phone pe koi app nahi.**
+
+[![Tests](https://github.com/Gaurav-Chaudhari-2003/phonedesk/actions/workflows/test.yml/badge.svg)](https://github.com/Gaurav-Chaudhari-2003/phonedesk/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)
 
 [English](README.md) | **Hinglish**
 
-Apne PC ki screen mobile pe live dekho aur mobile se hi PC chalao: mouse, keyboard, shortcuts, files, sab kuch.
-Phone pe koi app install nahi karni: bas browser mein ek link kholo.
+<img src="docs/screenshot-main.jpg" alt="Phone pe PC ka desktop, right side mein PhoneDesk ke button" width="760">
 
-## System requirements
+</div>
 
-Koi bhi 64-bit dual-core PC aur 300 MB khaali RAM kaafi hai. Ek phone connected ho aur screen ruki ho to PhoneDesk ek CPU
-core ka sirf 1–2 % leta hai aur kuch nahi bhejta. Type karte waqt lagbhag 7 % aur 20 KB/s, poori screen hil rahi ho to
-ek core ka 63 % tak aur 1 MB/s (slow network pe kam). Mobile data pe normal kaam mein lagbhag 20–70 MB har ghante.
-Poore test aur numbers: [RESOURCES.md](RESOURCES.md).
+Train mein bug fix karo, sofa se build chalao, bhooli hui file utha lo, ya phone ko PC ka webcam bana do. PhoneDesk PC ki
+screen phone pe live dikhata hai aur phone se hi PC chalata hai: mouse, keyboard, terminal, files, awaaz, mic aur camera.
+Ek script sab setup kar deti hai, uske baad PC ke saath apne-aap chalu hota hai.
+
+## Kyun PhoneDesk
+
+- **Phone pe kuch install nahi.** Browser mein link kholo. Chaaho to Home screen pe add kar lo.
+- **PC pe halka.** Koi phone connected nahi to **0 % CPU**. Screen ruki ho to ek core ka lagbhag 1 %. Aur tumhare baaki
+  programs ko pehle CPU milta hai. [Numbers](#performance).
+- **Kisi bhi network se.** Same Wi-Fi, mobile data, ya doosra Wi-Fi. Router mein port kholne ki zaroorat nahi.
+- **Safe.** Link mein secret key, aur har naye phone ko PC pe ek baar Allow karna padta hai.
+- **Saaf aur tez.** Sirf badla hua hissa jaata hai, text PC jaisa sharp, hilti cheezein video jaisi, slow network pe bhi
+  chalta hai.
+- **Open source**, simple Python aur JavaScript, koi account nahi.
+
+## Features
+
+<img src="docs/screenshot-panels.jpg" alt="PC panel, Tools panel aur Settings panel" width="100%">
+
+| | |
+|---|---|
+| 🖱️ **Control** | Trackpad ya direct touch, right click, drag, scroll, pinch zoom, saari keys aur shortcuts |
+| 💻 **Terminal** | Asli shell, tabs ke saath; phone disconnect ho to bhi command chalti rehti hai (Linux, macOS) |
+| 📁 **Files** | Phone se files ya poora folder PC ke kisi bhi folder mein bhejo; PC se file ya **poora folder zip** mein lo |
+| 📤 **Share ➜ PhoneDesk** | Kisi bhi app se photo, file ya text seedha PC pe bhejo |
+| 📋 **Clipboard** | Phone aur PC ke beech copy-paste |
+| 🔊 **Awaaz** | PC ki awaaz phone pe |
+| 🎤 **Phone ka mic** | Phone ka mic PC pe mic ban jaata hai: call, recording (Linux) |
+| 📷 **Phone ka camera** | Phone ka camera PC pe webcam ban jaata hai, aage ya peeche wala (Linux) |
+| ⏯️ **Media controls** | Play, pause, next, volume, aur kya chal raha hai |
+| ⚡ **PC panel** | CPU, memory, temperature, battery, apps kholna, lock, sleep, restart, shut down, apne button |
+| 🔋 **Power bachao** | Koi nahi dekh raha to screen capture band, idle phone disconnect, low priority |
+| ⚙️ **Settings** | Saari settings phone pe ek hi jagah, PC wali bhi |
 
 ## Setup (sirf ek baar)
 
-1. PC pe **Python 3.10+** install karo (python.org, aur install karte waqt *"Add Python to PATH"* tick karna).
-2. Project PC pe lao:
-   ```
-   git clone https://github.com/Gaurav-Chaudhari-2003/phonedesk.git
-   cd phonedesk
-   ```
-3. Start karo:
-   - **Windows:** `start-windows.bat` pe double-click
-   - **Mac / Linux:** terminal mein `./start.sh`
+**1. Download karo**
 
-   Pehli baar ye apne-aap zaroori cheezein install karega.
-4. Terminal mein ek **link aur QR code** dikhega. Phone (usi Wi-Fi pe) se QR scan karo, ho gaya ✅
-   (Windows Firewall puchhe to **Private networks** pe *Allow* karo.)
-
-> Link mein ek secret key hai. Ise kisi ko mat dena.
-> Nayi key banani ho to: `python server.py --new-key`
->
-> Same Wi-Fi wala link encrypted nahi hota (HTTP), isliye use sirf bharose wale Wi-Fi pe chalao.
-
-## Kaunse phone connect ho sakte hain
-
-**Sabse pehla phone** jo link kholta hai, use apne-aap ijazat mil jaati hai, isliye setup ke turant baad apna phone khol
-lo. Uske baad har naye phone ko rukna padta hai: PC pe **Allow / Deny** wala notification aata hai (aur jo phone pehle se
-connected hai us pe bhi). Allow tabhi karna jab naye phone pe wahi 4 number ka code dikhe.
-
-List dekhna ya phone hatana: **More ➜ Phones that may connect**, ya PC pe:
 ```
-.venv/bin/python server.py --devices       # list
-.venv/bin/python server.py --allow 1234    # is code wale phone ko ijazat do
-.venv/bin/python server.py --remove ID     # ek phone hatao, ya "all"
+git clone https://github.com/Gaurav-Chaudhari-2003/phonedesk.git
+cd phonedesk
 ```
-Doosra browser, private tab, ya internet link ki jagah Wi-Fi wala link naya phone maana jaata hai.
+
+**2. Ek baar chalao**
+
+- **Linux / macOS:** `./start.sh`
+- **Windows:** `start-windows.bat` pe double-click
+
+Pehli baar ye sab khud set karta hai, sirf haan/na puchhta hai:
+
+1. Jo missing hai wo install: Python, aur Linux pe GStreamer aur Wayland wale parts (ek baar password maangega).
+2. PhoneDesk ke Python packages ek alag `.venv` folder mein.
+3. **Kisi bhi network** wala link chahiye? Uske liye `cloudflared` download karta hai.
+4. Har login pe **apne-aap start** ho?
+
+**3. Phone pe link kholo**
+
+Terminal mein link aur QR code dikhega. Phone se scan karo. Pehle phone ko apne-aap ijazat mil jaati hai.
+
+Linux Wayland pe PC ek baar permission maangega: screen chuno, **Allow Remote Interaction** on karo, **Share** dabao. Bas.
+Ab PhoneDesk PC ke saath khud chalu hoga, aur link dobara dekhna ho to `./start.sh` chalao.
+
+> [!WARNING]
+> Link mein secret key hai. Kisi ko mat dena, screenshot mein mat dikhana. Nayi key: `./start.sh --new-key`, phir
+> `./autostart.sh restart`. Purane link band ho jaate hain.
+
+## Performance
+
+2018 wala laptop (Intel Core i5-8265U, 4 core / 8 thread, 1366 × 768 screen), ek phone. CPU **ek core** ke % mein; poore
+processor mein 8 hain.
+
+| Kya ho raha hai | CPU | Phone ko data |
+|---|---|---|
+| **Koi phone connected nahi** | **0 %**, screen capture band | 0 |
+| Phone connected, screen ruki hui | 1 % | 0 |
+| Typing | 16–19 % | 20 KB/s |
+| Window mein video | 70–87 % | 750 KB/s |
+| Poori screen hil rahi | lagbhag 90 % | 930 KB/s |
+| Terminal | 5 % se kam | 5 KB/s |
+| Awaaz / mic / camera | 7 % / 6 % / 15 % | |
+
+Memory: lagbhag 135 MB. Mobile data: normal kaam mein 20–70 MB har ghante. Poori jaankari: [RESOURCES.md](RESOURCES.md).
 
 ## Phone se kaise chalayein
 
-Page hamesha **tirchha (landscape)** khulta hai, phone seedha pakdo tab bhi. Pehle tap pe full screen ho jaata hai. Seedhe
-phone pe type karte waqt page thodi der ke liye seedha ho jaata hai, taaki keyboard ke saath zyada jagah mile.
-
-**🖱️ Trackpad mode** (default: laptop ke touchpad jaisa)
-| Gesture | Kaam |
-|---|---|
-| 1 ungli sarkao | Pointer move |
-| Tap | Left click (2 baar tap = double click) |
-| 2 ungli tap | Right click |
-| 2 ungli upar/neeche | Scroll |
-| Daba ke rakho, phir sarkao | Drag (file/window kheenchna, text select) |
-| Pinch | Zoom in/out |
-
-**👆 Direct touch mode** (jahan touch karo wahin click)
-| Gesture | Kaam |
-|---|---|
-| Tap | Wahin click |
-| Swipe | Scroll |
-| Daba ke rakho | Right click |
-| Daba ke rakho, phir sarkao | Drag |
-| 2 ungli | Zoom & move |
-
-**Right side wali patti:** **›** se chhupao, chhote **‹** handle se wapas lao. **📌** on ho to patti picture ke bagal mein
-rehti hai; off ho to picture ke upar dikhti hai aur screen chhoote hi khud chhup jaati hai.
-- **⌨️ Keyboard:** phone ka keyboard khulta hai; jo type karoge wo PC pe type hoga (Hindi bhi).
-- **⌘ Keys:** Ctrl/Alt/Shift/Win (ek baar tap = agli key ke liye, do baar = lock), Esc, Tab, arrows,
-  F1-F12, Copy/Paste/Undo, Alt+Tab, Task Manager, Volume/Play-Pause...
-- **🔍 Zoom:** pointer ke paas zoom / wapas full screen.
-- **💻 Terminal:** PC ka terminal phone pe khulta hai (neeche dekho).
-- **⚡ PC:** CPU, memory, temperature, battery; PC ki awaaz phone pe; apne khud ke button; lock, sleep, restart, shut down;
-  koi bhi app kholna.
-- **⚙️ More:** picture quality/FPS, screen select (2 monitor ho to), file bhejna aur PC se file lena,
-  clipboard sync, phones ki list, full screen, "always sideways" on/off.
-
-**Apne button:** **PC ➜ ＋ Add** mein koi bhi command daalo, phir ek tap se chalegi. Hatane ke liye button daba ke rakho.
-
-📌 Tip: Browser menu ➜ *"Add to Home screen"*
-karoge to app jaisa full-screen khulega.
-
-## Terminal
-
-Patti mein **💻 Terminal** dabao aur command chalao. Ctrl, Esc, Tab aur arrows ke button saath mein hain, swipe se scroll
-hota hai. **+** se aur terminal khulte hain (6 tak). Panel band karne ya network katne se chalti command band nahi hoti: dobara kholo, wahin milega. `exit` likhne
-se ya PhoneDesk band hone se session khatam hota hai.
-
-Terminal PC ki screen lock hone pe bhi chalta hai. Band karna ho to `.env` mein `PHONEDESK_TERMINAL=false`.
-(Sirf Linux aur Mac pe.)
-
-## Apne-aap start hona (Linux)
-
-```
-./autostart.sh install
-```
-
-Iske baad PhoneDesk har login pe khud start hoga, aur crash hua to dobara chalega. Kisi bhi network wala link bhi chahiye
-to `.env` mein `PHONEDESK_REMOTE=true` karo. Baaki commands: `status`, `restart`, `logs`, `remove`. Link dekhna ho to
-`./start.sh` chalao.
-
-PC restart hone ke baad **PC pe ek baar login karna padta hai**, tabhi screen milti hai. Automatic login (GNOME Settings
-➜ System ➜ Users) on karoge to iski zaroorat nahi, par phir PC on karne wala koi bhi bina password andar aa jayega.
-
-## Kisi bhi network se chalana (mobile data, doosra Wi-Fi)
-
-```
-./start.sh --remote
-```
-
-**"From ANY network, no app needed"** wala link/QR phone ke browser mein kholo. **Phone pe koi app nahi chahiye**, aur ye
-link hamesha same rehta hai, isliye Home screen pe add kar lo.
-
-PC pe ek baar ka setup: [Tailscale](https://tailscale.com) (login karke *Funnel* enable karo) aur `cloudflared`.
-Tailscale Funnel permanent link deta hai, par uske server door hain. Isliye page khulne ke baad screen aur mouse ka data
-paas wale Cloudflare raaste se chalta hai (ping kam). Wo raasta toot jaye to phone khud Funnel pe aa jaata hai aur baad
-mein wapas tez raaste pe. Sirf `cloudflared` ho to bhi chalega, bas link har baar badlega.
-
-- Jab tak PhoneDesk `--remote` ke saath chal raha hai, **link internet pe khula hai**. Suraksha secret key
-  (`#k=...`) aur allowed phones ki list se hai, isliye link kisi ko mat dena. Kaam khatam to `Ctrl+C`.
-- Link leak ho jaye to `./start.sh --remote --new-key` (phir naya QR scan karna padega).
-- Router mein port-forwarding mat karna: unsafe hai.
-
-### Slow network
-Sirf screen ka badla hua hissa jaata hai, aur quality network ki speed ke hisaab se khud kam-zyada hoti hai: scroll ya
-video mein picture dhundhli lage to theek hai, rukte hi sharp ho jaati hai. Phir bhi slow ho to
-**More ➜ Data saver** dabao.
-
-## Settings (`.env`)
-
-Pehli baar start karne pe `.env.example` se apne-aap `.env` ban jaati hai, aur usme ek random secret key daal di jaati
-hai. Settings `.env` mein badlo, phir PhoneDesk dobara start karo.
-
-| Setting | Kaam | Default |
+| | 🖱️ Trackpad mode (default) | 👆 Direct touch mode |
 |---|---|---|
-| `PHONEDESK_KEY` | Link ki secret key (khaali = apne-aap banegi) | random |
-| `PHONEDESK_NAME` | Phone pe dikhne wala naam | PC ka hostname |
-| `PHONEDESK_REMOTE` | `true` = hamesha kisi bhi network wala link | `false` |
-| `PHONEDESK_HOST` / `PHONEDESK_PORT` | Server ka address aur port | `0.0.0.0` / `8765` |
-| `PHONEDESK_VIEW_ONLY` | `true` = phone sirf dekh sakta hai | `false` |
-| `PHONEDESK_TERMINAL` | `false` = phone se terminal nahi khulega | `true` |
-| `PHONEDESK_NOTIFY` | Phone connect hone pe PC pe notification | `true` |
-| `PHONEDESK_ALLOW_SLEEP` | `true` = PC apne-aap lock/sleep ho sakta hai (Wayland) | `false` |
-| `PHONEDESK_UPLOAD_DIR` | Phone se aayi files ka folder | `~/Downloads/PhoneDesk` |
-| `PHONEDESK_FILES_DIR` | Phone is folder se files le sakta hai (chhupi files nahi) | home folder |
+| Tap | Pointer pe left click | Jahan tap, wahin click |
+| 1 ungli sarkao | Pointer move | Scroll |
+| Daba ke rakho, phir sarkao | Drag | Drag |
+| 2 ungli tap | Right click | Right click |
+| 2 ungli sarkao | Scroll | Pan |
+| Pinch | Zoom | Zoom |
 
-> `.env` mein tumhari secret key hoti hai: ise kabhi commit ya share mat karna. (`.gitignore` mein pehle se hai.)
+Page tirchha (landscape) dikhta hai, button right side ki patti mein: **Trackpad**, **Keyboard**, **Keys** (Ctrl, Alt,
+F-keys, shortcuts), **Zoom**, **Terminal**, **PC**, **Tools** (files, clipboard, awaaz, mic, camera) aur **Settings**.
+**›** se patti chhupao, **📌** se picture ke bagal mein rakho.
 
-## Options
+**Doosre apps se Share:** *kisi bhi network* wala link Chrome mein kholo, **Install app** ya **Add to Home screen**
+dabao. Ab phone ke Share menu mein PhoneDesk dikhega. Files PC pe save hongi, text clipboard box mein aayega.
 
-Ye options `.env` ki setting se upar chalte hain. `.env` mein `true` ki hui cheez ek baar ke liye band karni ho to
-`--no-` lagao, jaise `--no-remote`.
+**Mic aur camera** ke liye *kisi bhi network* wala (https) link chahiye, kyunki browser inhe sirf secure page pe chalne
+dete hain. Phir PC ke app mein "Phone microphone (PhoneDesk)" ya "Phone camera (PhoneDesk)" chuno.
+
+**Apne button:** **PC ➜ ＋ Add** se koi bhi command ek tap pe.
+
+### Kaunse phone connect ho sakte hain
+
+Pehla phone apne-aap allowed. Baaki har phone tab tak rukta hai jab tak PC ke notification mein (ya pehle se connected phone
+pe) **Allow** na dabao. Allow tabhi karo jab wahi 4 number ka code dikhe. List: **Settings ➜ Phones that may connect**.
+PC pe:
 
 ```
-python server.py --remote           # kisi bhi network se chalne wala link
-python server.py --port 8765        # alag port
-python server.py --allow-sleep      # PC ko apne-aap lock/sleep hone do (Linux Wayland)
-python server.py --view-only        # phone sirf dekh sakta hai, chala nahi sakta
-python server.py --new-key          # nayi secret key (purane link band)
-python server.py --upload-dir D:\Phone   # phone se aayi files yahan save hongi
+.venv/bin/python server.py --devices        # list
+.venv/bin/python server.py --allow 1234     # is code wale phone ko ijazat
+.venv/bin/python server.py --remove ID      # ek phone hatao, ya "all"
 ```
 
-## Dhyan rakhne wali baatein
-- **Mac:** System Settings ➜ Privacy & Security mein Terminal/Python ko **Screen Recording** aur
-  **Accessibility** permission deni hogi.
-- **Linux (Wayland, jaise Ubuntu GNOME):** pehli baar PC pe ek permission dialog aayega: screen chuno,
-  **Allow Remote Interaction** on karo, **Share** dabao. Uske baad yaad rehta hai. Dialog na aaye aur error ho to:
-  `sudo apt install python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-gl`
-  - PhoneDesk chalte waqt PC apne-aap **lock ya sleep nahi hoga**, kyunki lock hote hi GNOME remote control band
-    kar deta hai. Yaani PC khula rahega: aas-paas koi aur ho to dhyan rakhna.
-  - PC lock ho jaye to unlock PC pe hi karna padega.
-  - Hindi/emoji clipboard se paste hote hain (Ctrl+V), isliye terminal mein type nahi honge.
-  - PC ke asli mouse ka pointer phone pe nahi dikhta, sirf phone wala pointer dikhta hai.
-- **Linux (X11):** clipboard ke liye `xclip` install karo.
-- **Windows:** "Run as administrator" waali windows (UAC popup, Task Manager) control karni hon to server
-  bhi administrator se chalao. Lock screen / Ctrl+Alt+Del pe control nahi hota (Windows ki security).
-- PC ki awaaz aur smooth video sirf tab chalte hain jab PC pe Linux ho.
-- Band ya sleep mein pade PC ko phone se on nahi kar sakte.
+## Kisi bhi network se
 
-## Ye kaise kaam karta hai
-`server.py` (aiohttp) screen ko `mss` se (Wayland pe `wayland.py`: portal + PipeWire se) capture karta hai, badle hue hisse WebSocket pe bhejta hai: turant JPEG,
-aur rukte hi bilkul saaf WebP. Bada hissa hil raha ho to VP8 video (`media.py`).
-Phone har update ka jawab deta hai; usse speed naap ke utna hi bheja jaata hai jitna network sambhal sake, isliye
-lag jama nahi hota. Phone se aaye touch/keys ko `pynput` (Windows/Mac), portal (Wayland) ya XTEST (X11) se PC ke asli
-mouse-keyboard events bana deta hai. Phone wala hissa `static/` mein simple HTML/JS hai.
+Pehli baar `./start.sh` khud puchhta hai. Baad mein: `./start.sh --setup`.
+
+| PC pe kya hai | Nateeja |
+|---|---|
+| `cloudflared` (`./start.sh` download karta hai) | Har jagah chalta hai, PhoneDesk restart pe link badalta hai |
+| saath mein [Tailscale](https://tailscale.com) Funnel ke saath | **Link kabhi nahi badalta**, phir bhi tez Cloudflare raasta |
+
+Dono mein phone pe koi app nahi. Data HTTPS se encrypted hai. Jab tak ye link on hai, PhoneDesk internet se reachable hai
+aur secret key aur allowed phones ki list se protected hai.
+
+## Settings
+
+Zyadatar settings phone pe **Settings** mein badal sakte ho, PC wali bhi. Ye `.env` mein save hoti hain (pehli baar
+[`.env.example`](.env.example) se banti hai). Haath se badlo to PhoneDesk restart karo.
+
+| Setting | Kaam | Default | Phone pe |
+|---|---|---|---|
+| `PHONEDESK_IDLE_MINUTES` | Itni der use na ho to phone disconnect: 0 (kabhi nahi), 5, 15, 30, 60, 120 | `30` | ✅ |
+| `PHONEDESK_LOW_PRIORITY` | PC ke baaki programs ko pehle CPU | `true` | ✅ |
+| `PHONEDESK_TERMINAL` | Phone se terminal khul sakta hai | `true` | ✅ |
+| `PHONEDESK_NOTIFY` | Phone connect hone pe PC pe notification | `true` | ✅ |
+| `PHONEDESK_ALLOW_SLEEP` | PC khud lock/sleep ho sake (Wayland pe lock hote hi control band) | `false` | ✅ |
+| `PHONEDESK_REMOTE` | Kisi bhi network wala link (`--remote`) | `false` | |
+| `PHONEDESK_VIEW_ONLY` | Phone sirf dekh sake, chala na sake (`--view-only`) | `false` | |
+| `PHONEDESK_UPLOAD_DIR` | Phone se aayi files kahan jaayein | `~/Downloads/PhoneDesk` | |
+| `PHONEDESK_FILES_DIR` | Phone is folder ki files dekh sake (chhupi files kabhi nahi) | home folder | |
+| `PHONEDESK_NAME`, `_HOST`, `_PORT`, `_KEY` | Naam, address, port (`8765`), secret key | | |
+
+**Apne-aap start:** `./autostart.sh install | status | restart | logs | remove`. PC restart ke baad PC pe ek baar login
+karna padta hai, tabhi screen milti hai.
+
+## Zaroorat aur status
+
+- **PC:** Linux (Wayland ya X11), Windows 10/11 ya macOS; 64-bit dual core, 300 MB khaali RAM, Python 3.10+ (na ho to setup
+  install kar deta hai).
+- **Phone:** naya Chrome, Edge, Firefox, Samsung Internet ya Safari. Mic, camera aur Share Chrome mein sabse achha.
+
+> **Status:** Ubuntu 26.04 GNOME Wayland pe roz use hota hai. Windows aur macOS automatic tests pass karte hain, par asli
+> machine pe abhi try nahi hua. Report aur fix bhejo, swagat hai.
+
+**Dhyan rakhne wali baatein:**
+- Awaaz, smooth video, phone ka mic aur camera sirf Linux PC pe.
+- Band ya sleep wala PC phone se on nahi hota. Wayland pe PhoneDesk chalte waqt PC khud lock/sleep nahi hota, jab tak
+  Settings mein allow na karo.
+- Wayland: Hindi/emoji Ctrl+V se paste hote hain, zyadatar terminal mein nahi chalte.
+- Windows: lock screen aur Ctrl+Alt+Del control nahi hote.
+- macOS: System Settings ➜ Privacy & Security mein terminal ko **Screen Recording** aur **Accessibility** do.
+
+**Problem ho to:** link bhool gaye to `./start.sh`; kaali screen to `./autostart.sh restart` aur PC pe dialog accept
+karo; baaki ke liye `./autostart.sh logs` dekho aur
+[issue kholo](https://github.com/Gaurav-Chaudhari-2003/phonedesk/issues).
 
 ## License
+
 [MIT](LICENSE)
