@@ -84,7 +84,8 @@ body.online #dot { background: #3fb950; }
 #bar button[hidden] { display: none; }
 #bar button b { font-size: 20px; font-weight: normal; line-height: 1; }
 #bar button.on { color: var(--accent); }
-#barTop, #barStat, #handle { display: none; }
+#barStat, #handle, #bar #btnMini { display: none; }
+#barTop { display: contents; } /* upright phone: the mode button is one of the bar's buttons */
 
 /* sideways: the buttons are a strip on the right, beside the picture or floating above it */
 body.wide #stage { left: var(--safe-l); right: calc(var(--rail-w) + var(--safe-r)); bottom: 0; }
@@ -96,13 +97,14 @@ body.wide #bar {
 }
 body.wide.float #bar { background: rgba(22,26,34,.9); }
 body.wide.mini #bar { transform: translateX(100%); visibility: hidden; transition: transform .18s, visibility 0s .18s; }
-body.wide #bar button { flex: 1 0 37px; font-size: 10px; gap: 1px; padding: 0; }
-body.wide #bar button b { font-size: 18px; }
+body.wide #bar button { flex: 1 0 44px; font-size: 10px; gap: 3px; padding: 0; margin: 2px 5px; border-radius: 12px; }
+body.wide #bar button b { font-size: 21px; }
+body.wide #bar button.on { background: rgba(79,140,255,.16); }
 body.wide #barTop { display: flex; flex: none; border-bottom: 1px solid var(--line); }
-body.wide #barTop button { flex: 1; height: 32px; font-size: 15px; }
-body.wide #barTop #btnMini { font-size: 24px; line-height: 1; color: var(--text); }
-#btnPin { filter: grayscale(1); opacity: .5; }
-#btnPin.on { filter: none; opacity: 1; }
+body.wide #barTop button { flex: 1; height: 34px; margin: 0; border-radius: 0; }
+body.wide #bar #btnMini { display: block; font-size: 24px; line-height: 1; color: var(--text); }
+body.wide #btnMode span { display: none; }
+body.wide #btnMode b { font-size: 16px; }
 body.wide #barStat {
   display: flex; flex: none; align-items: center; justify-content: center; gap: 4px; padding-top: 3px;
   font-size: 10px; color: var(--muted);
@@ -127,6 +129,16 @@ body.wide .sheet {
   left: auto; top: 0; right: calc(var(--rail-w) + var(--safe-r)); bottom: 0; width: min(360px, 58%); max-height: none;
   border-top: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: -8px 0 30px rgba(0,0,0,.5);
 }
+#menuTabs { display: none; }
+.sheet > #menuTabs {
+  display: flex; gap: 6px; position: sticky; top: -6px; z-index: 2; margin: -6px -12px 0; padding: 8px 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+#menuTabs button {
+  flex: 1; min-height: 38px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+  color: var(--muted); font-size: 13px;
+}
+#menuTabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .sheet h3 { margin: 12px 2px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; }
 .grid.wide { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
@@ -195,6 +207,7 @@ button.phone { width: 100%; background: none; border: 0; border-bottom: 1px soli
 #pcStat div { background: var(--panel2); border-radius: 10px; padding: 6px 10px; font-size: 16px; }
 #pcStat small { display: block; color: var(--muted); font-size: 11px; }
 #pcStat .warn { color: #ffb454; }
+#pcStat .full { grid-column: 1 / -1; }
 #appFind {
   width: 100%; margin-bottom: 6px; padding: 8px 10px; background: var(--panel2); color: var(--text); font: inherit; font-size: 16px;
   border: 1px solid var(--line); border-radius: 10px;

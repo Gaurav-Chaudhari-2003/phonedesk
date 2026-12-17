@@ -44,7 +44,7 @@ Ek script sab setup kar deti hai, uske baad PC ke saath apne-aap chalu hota hai.
 | 🎤 **Phone ka mic** | Phone ka mic PC pe mic ban jaata hai: call, recording (Linux) |
 | 📷 **Phone ka camera** | Phone ka camera PC pe webcam ban jaata hai, aage ya peeche wala (Linux) |
 | ⏯️ **Media controls** | Play, pause, next, volume, aur kya chal raha hai |
-| ⚡ **PC panel** | CPU, memory, temperature, battery, apps kholna, lock, sleep, restart, shut down, apne button |
+| ⚡ **PC panel** | CPU, memory, temperature, battery, network aur disk ki speed, PhoneDesk khud kitna le raha hai, apps kholna, lock, sleep, restart, shut down, apne button |
 | 🔋 **Power bachao** | Koi nahi dekh raha to screen capture band, idle phone disconnect, low priority |
 | ⚙️ **Settings** | Saari settings phone pe ek hi jagah, PC wali bhi |
 
@@ -108,9 +108,10 @@ Memory: lagbhag 135 MB. Mobile data: normal kaam mein 20–70 MB har ghante. Poo
 | 2 ungli sarkao | Scroll | Pan |
 | Pinch | Zoom | Zoom |
 
-Page tirchha (landscape) dikhta hai, button right side ki patti mein: **Trackpad**, **Keyboard**, **Keys** (Ctrl, Alt,
-F-keys, shortcuts), **Zoom**, **Terminal**, **PC**, **Tools** (files, clipboard, awaaz, mic, camera) aur **Settings**.
-**›** se patti chhupao, **📌** se picture ke bagal mein rakho.
+Page tirchha (landscape) dikhta hai, right side ki patti mein paanch button: **Keyboard**, **Keys** (Ctrl, Alt, F-keys,
+shortcuts), **Zoom**, **Terminal** aur **Menu**. Menu mein teen tab: **PC** (status, network speed, media, power, apps),
+**Tools** (files, clipboard, awaaz, mic, camera) aur **Settings**. Patti ke upar **›** se use chhupao, aur chhote 🖱️ / 👆
+icon se trackpad aur direct touch badlo.
 
 **Doosre apps se Share:** *kisi bhi network* wala link Chrome mein kholo, **Install app** ya **Add to Home screen**
 dabao. Ab phone ke Share menu mein PhoneDesk dikhega. Files PC pe save hongi, text clipboard box mein aayega.
@@ -123,7 +124,7 @@ dete hain. Phir PC ke app mein "Phone microphone (PhoneDesk)" ya "Phone camera (
 ### Kaunse phone connect ho sakte hain
 
 Pehla phone apne-aap allowed. Baaki har phone tab tak rukta hai jab tak PC ke notification mein (ya pehle se connected phone
-pe) **Allow** na dabao. Allow tabhi karo jab wahi 4 number ka code dikhe. List: **Settings ➜ Phones that may connect**.
+pe) **Allow** na dabao. Allow tabhi karo jab wahi 4 number ka code dikhe. List: **Menu ➜ Settings ➜ Phones that may connect**.
 PC pe:
 
 ```

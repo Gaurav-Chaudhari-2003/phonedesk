@@ -11,7 +11,7 @@
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
-<link rel="stylesheet" href="/static/style.css?v=7">
+<link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
 <main id="stage">
@@ -152,17 +152,19 @@
 <nav id="bar">
   <div id="barTop">
     <button id="btnMini" aria-label="Hide the buttons">›</button>
-    <button id="btnPin" aria-label="Keep the buttons beside the picture">📌</button>
+    <button data-act="mode" id="btnMode" aria-label="Trackpad or direct touch"><b>🖱️</b><span>Trackpad</span></button>
   </div>
   <div id="barStat"><i></i><span></span></div>
-  <button data-act="mode" id="btnMode"><b>🖱️</b><span>Trackpad</span></button>
   <button data-act="kbd"><b>⌨️</b><span>Keyboard</span></button>
   <button data-act="keys"><b>⌘</b><span>Keys</span></button>
   <button data-act="zoom" id="btnZoom"><b>🔍</b><span>Zoom</span></button>
   <button data-act="term" id="btnTerm" hidden><b>💻</b><span>Terminal</span></button>
-  <button data-act="pc"><b>⚡</b><span>PC</span></button>
-  <button data-act="tools"><b>🧰</b><span>Tools</span></button>
-  <button data-act="set"><b>⚙️</b><span>Settings</span></button>
+  <button data-act="menu" id="btnMenu"><b>☰</b><span>Menu</span></button>
+</nav>
+<nav id="menuTabs">
+  <button data-tab="pc">⚡ PC</button>
+  <button data-tab="tools">🧰 Tools</button>
+  <button data-tab="set">⚙️ Settings</button>
 </nav>
 
 <section id="term" hidden>
@@ -197,9 +199,9 @@
 </section>
 
 <div id="toast"></div>
-<script src="/static/app.js?v=7"></script>
-<script src="/static/pc.js?v=7"></script>
-<script src="/static/phone.js?v=7"></script>
-<script src="/static/terminal.js?v=7"></script>
+<script src="/static/app.js?v=8"></script>
+<script src="/static/pc.js?v=8"></script>
+<script src="/static/phone.js?v=8"></script>
+<script src="/static/terminal.js?v=8"></script>
 </body>
 </html>

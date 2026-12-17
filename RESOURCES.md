@@ -49,13 +49,19 @@ What makes this possible:
 | Phone microphone used on the PC | about 6 % | under 1 % | – | – |
 | Phone camera, while an app on the PC uses it | about 15 % | 2 % | – | – |
 
-Also while something on the screen changes, GNOME Shell needs a few % for the screen capture itself.
 
 - **A still screen costs almost nothing.** Only areas that change are sent. After 2 seconds without changes, PhoneDesk
   checks the screen only 10 times a second.
 - **The picture adapts to the connection.** PhoneDesk measures what the connection carries and never sends more. On a
   slower connection it sends fewer pictures, and so needs less CPU too: in earlier tests over a 2 Mbit/s connection a
   fully moving screen cost about 12 % of one core.
+- **The desktop sends only as many frames as the phone shows.** GNOME is told the phone's frame rate, so it does not
+  hand over frames that would be thrown away. Measured on the real GNOME with a moving window: with **Data saver**
+  (8 pictures a second) PhoneDesk's screen capture costs 4 % of one core instead of 9 %; at the default 20 pictures
+  a second nothing changes, as GNOME already sent about 20.
+- **GNOME Shell itself** needs no measurable extra CPU for the screen sharing (±1 %). What it uses goes to drawing
+  whatever moves on the screen, which it does with or without PhoneDesk. Turning off animations
+  (`gsettings set org.gnome.desktop.interface enable-animations false`) lowers that.
 - **Cheaper still:** pick **Data saver** or a lower FPS in Settings, or turn off smooth video.
 - Data from the phone to the PC (touches, keys, acknowledgements) stays below 1 KB/s, apart from files, microphone
   (4 KB/s) and camera (up to 190 KB/s).

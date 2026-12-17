@@ -51,13 +51,16 @@ document.querySelectorAll('[data-media]').forEach((b) => b.addEventListener('cli
 $('#volume').addEventListener('input', () => { sliding = true; });
 $('#volume').addEventListener('change', (e) => { sliding = false; send({ t: 'media_do', do: 'volume', value: parseFloat(e.target.value) }); });
 
+const rate = (n) => (n === undefined ? '…' : n < 1024 ? `${n} B/s` : n < 2 ** 20 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB/s` : `${(n / 2 ** 20).toFixed(1)} MB/s`);
+const per = (n) => (n === undefined ? '' : `${n} packets/s`);
 function showStatus(m) {
   const box = $('#pcStat'), h = Math.floor(m.up / 3600);
   box.innerHTML = '';
-  const tile = (label, value, warn) => {
+  const tile = (label, value, warn, sub) => {
     const d = box.appendChild(document.createElement('div')), s = document.createElement('small');
     s.textContent = label;
     d.append(s, value);
+    if (sub) d.appendChild(Object.assign(document.createElement('small'), { textContent: sub }));
     d.classList.toggle('warn', !!warn);
   };
   if (m.cpu === undefined) return tile('State', 'Needs "psutil" on the PC');
@@ -65,8 +68,15 @@ function showStatus(m) {
   if (m.temp) tile('Temperature', `${m.temp} °C`, m.temp > 85);
   tile('Memory', `${gb(m.memUsed)} / ${gb(m.memTotal)} GB`, m.mem > 90);
   if (m.battery !== undefined) tile('Battery', `${m.battery}%${m.plugged ? ' ⚡' : ''}`, m.battery < 20 && !m.plugged);
+  tile('⬇ Network in', rate(m.netDown), false, per(m.pktIn));
+  tile('⬆ Network out', rate(m.netUp), false, per(m.pktOut));
+  tile('Disk read', rate(m.diskRead), false, m.diskWrite === undefined ? '' : `write ${rate(m.diskWrite)}`);
   tile('Free disk', `${gb(m.diskFree)} GB`, m.disk > 92);
   tile('Running for', h ? `${h} h ${Math.floor(m.up / 60) % 60} min` : `${Math.floor(m.up / 60)} min`);
+  if (m.pdMem) {
+    tile('PhoneDesk itself', `${m.pdCpu === undefined ? '…' : m.pdCpu}% CPU · ${Math.round(m.pdMem / 2 ** 20)} MB`, false, `Sending ${rate(m.pdSent)} to the phones`);
+    box.lastChild.classList.add('full');
+  }
 }
 
 // ------------------------------------------------------------------ own buttons, apps, power

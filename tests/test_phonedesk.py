@@ -183,6 +183,21 @@ class Settings(unittest.TestCase):
                                               "PHONEDESK_IDLE_MINUTES=15\n")
 
 
+class PcState(unittest.TestCase):
+    def test_speeds_from_the_second_look(self):
+        pc._last.clear()
+        server._own.clear()
+        self.assertNotIn("netDown", pc.status())
+        server.own_usage()
+        time.sleep(0.6)
+        server.SENT[0] += 3000
+        state = {**pc.status(), **server.own_usage()}
+        for key in ("netDown", "netUp", "pktIn", "pktOut", "diskRead", "diskWrite", "pdCpu", "pdMem"):
+            self.assertIn(key, state)
+            self.assertGreaterEqual(state[key], 0)
+        self.assertGreater(state["pdSent"], 0)
+
+
 class Buttons(unittest.TestCase):
     def test_add_replace_remove(self):
         with tempfile.TemporaryDirectory() as tmp:

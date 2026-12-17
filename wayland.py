@@ -5,6 +5,7 @@ just black). The supported route is the RemoteDesktop portal: the user allows it
 system dialog, then frames arrive over PipeWire and input goes back over D-Bus.
 """
 import itertools
+import math
 import os
 import re
 import threading
@@ -36,10 +37,11 @@ KEYS = {
 
 
 # GPU buffers first: with plain memory GNOME sends no frames while an app is full screen.
-# At most 30 frames a second (the phone never shows more): the desktop then copies no frames
-# for us that nobody would see.
+# With max-framerate the desktop sends only about as many frames as the phones show, so we
+# convert none that nobody would see. GNOME keeps whole refreshes between frames: on a 60 Hz
+# screen a limit of 30 gives about 20 frames a second, 20 gives 15, 10 gives 9.
 CONVERTERS = [
-    "video/x-raw(memory:DMABuf),max-framerate=30/1 ! glupload ! glcolorconvert ! gldownload",
+    "video/x-raw(memory:DMABuf),max-framerate={rate}/1 ! glupload ! glcolorconvert ! gldownload",
     "video/x-raw(memory:DMABuf) ! glupload ! glcolorconvert ! gldownload",
     "videoconvert",
 ]
@@ -57,8 +59,9 @@ def char_keysym(ch):
 class Screen:
     """One shared monitor: its position on the desktop and a PipeWire pipeline for its pixels."""
 
-    def __init__(self, node, props, fd):
+    def __init__(self, node, props, fd, rate):
         self.node = node
+        self.rate = rate
         self.left, self.top = props.get("position", (0, 0))
         self.width, self.height = props["size"]
         self.lock = threading.Lock()
@@ -66,28 +69,44 @@ class Screen:
         self.stamp = 0
         self.fd = fd
         self.pipe = None
+        self.convert = None
         for convert in CONVERTERS:
             if self._play(convert):
+                self.convert = convert
                 if convert != CONVERTERS[0]:
                     print(f"[..] Screen picture through: {convert}")
                 break
         else:
             print("[!] The desktop gives no picture yet")
 
-    def _play(self, convert):
-        if self.pipe:
-            self.pipe.set_state(Gst.State.NULL)
+    def _start(self, convert):
         try:
-            self.pipe = Gst.parse_launch(
-                f"pipewiresrc fd={self.fd} path={self.node} do-timestamp=true ! {convert} ! "
+            pipe = Gst.parse_launch(
+                f"pipewiresrc fd={self.fd} path={self.node} do-timestamp=true ! "
+                f"{convert.format(rate=self.rate)} ! "
                 "video/x-raw,format=BGRx ! appsink name=sink max-buffers=1 drop=true sync=false")
         except GLib.Error as exc:  # a GStreamer plugin is not installed
             print(f"[!] {exc.message}")
             return False
-        self.sink = self.pipe.get_by_name("sink")
-        self.pipe.set_state(Gst.State.PLAYING)
-        self.grab(wait=3)
-        return self.frame is not None
+        with self.lock:
+            if self.pipe:
+                self.pipe.set_state(Gst.State.NULL)
+            self.pipe, self.sink = pipe, pipe.get_by_name("sink")
+            pipe.set_state(Gst.State.PLAYING)
+        return True
+
+    def _play(self, convert):
+        self.frame = None
+        return self._start(convert) and self.grab(wait=3)[0] is not None
+
+    def set_rate(self, rate):
+        """The frame limit can not change while the stream runs (the picture stops), so restart
+        our end of it. The last picture stays, the next one follows within a moment."""
+        if rate == self.rate:
+            return
+        self.rate = rate
+        if self.convert and "{rate}" in self.convert:
+            self._start(self.convert)
 
     def grab(self, wait=0):
         """Newest frame and its number. The compositor only sends frames when something changed."""
@@ -136,6 +155,7 @@ class WaylandDesktop:
         self.users = 0  # phones that want the picture right now
         self.idle_since = time.monotonic()
         self.changed = threading.Event()  # users changed or the desktop closed the session
+        self.rate = 30  # frames a second we take from the desktop, see CONVERTERS
         self.inhibit = None  # cookie while the PC is kept awake
         threading.Thread(target=GLib.MainLoop().run, daemon=True, name="glib").start()
         self._subscribe("org.freedesktop.portal.Session", "Closed", self._on_closed)
@@ -200,6 +220,13 @@ class WaylandDesktop:
         except GLib.Error as exc:
             print(f"[!] Could not change whether the PC stays awake: {exc.message}")
 
+    def limit(self, fps):
+        """The most frames a second any watching phone shows. Called from the web server's thread."""
+        rate = min(30, math.ceil(fps * 1.25))  # GNOME skips to whole refreshes: leave some room
+        if rate != self.rate:
+            self.rate = rate
+            self.changed.set()
+
     def want(self, delta):
         """A phone starts (+1) or stops (-1) watching. Called from the web server's thread."""
         self.users += delta
@@ -257,6 +284,8 @@ class WaylandDesktop:
         while True:
             if self.closed.is_set():
                 return True
+            for scr in self.screens:
+                scr.set_rate(self.rate)
             if self.users > 0:
                 self.changed.wait()
             else:
@@ -292,7 +321,7 @@ class WaylandDesktop:
         self.has_clipboard = bool(res.get("clipboard_enabled"))
         self.clip_text, self.clip_mimes = None, []
         self.screens = [
-            Screen(node, props, self._call(CAST, "OpenPipeWireRemote", "(oa{sv})", s, {}, fds=True))
+            Screen(node, props, self._call(CAST, "OpenPipeWireRemote", "(oa{sv})", s, {}, fds=True), self.rate)
             for node, props in res["streams"]]
         first = self.screens[0]
         self.pos = (first.left + first.width / 2, first.top + first.height / 2)

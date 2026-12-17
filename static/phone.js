@@ -64,7 +64,7 @@ async function sendShared() {
     if (files.length) upload(files);
     if (info.text) {
       $('#clipText').value = info.text;
-      closeSheets(); $('#sheetTools').hidden = false;
+      openMenu('tools');
       toast('Shared text: send it to the PC clipboard or type it on the PC');
     }
   } catch (e) { toast('Could not read what was shared'); }

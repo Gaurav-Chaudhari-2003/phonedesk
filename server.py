@@ -289,6 +289,27 @@ class Encoder:
         return struct.pack("<HHB", *self.img.size, len(parts)) + heads + b"".join(d for _, d in parts)
 
 
+SENT = [0]  # bytes of pictures and sound sent to all phones
+_own = {}
+
+
+def own_usage():
+    """What PhoneDesk itself uses: CPU (share of the whole processor), memory, data to the phones."""
+    if not pc.psutil:
+        return {}
+    me = _own.setdefault("me", pc.psutil.Process())
+    now = time.monotonic()
+    if "at" not in _own:
+        me.cpu_percent(None)  # starts the measurement
+        _own.update(at=now, sent=SENT[0])
+    elif now - _own["at"] >= 0.5:
+        took = now - _own["at"]
+        _own["rates"] = {"pdCpu": round(me.cpu_percent(None) / (pc.psutil.cpu_count() or 1), 1),
+                         "pdSent": round((SENT[0] - _own["sent"]) / took)}
+        _own.update(at=now, sent=SENT[0])
+    return {"pdMem": me.memory_info().rss, **_own.get("rates", {})}
+
+
 class Link:
     """Estimates the speed of the connection from the phone's acks, so that we never queue up
     more than a moment of data: queued data is exactly what feels like a high ping."""
@@ -309,6 +330,7 @@ class Link:
 
     def on_send(self, size):
         self.sent.append((time.perf_counter(), size))
+        SENT[0] += size
 
     def on_ack(self):
         if not self.sent:
@@ -579,6 +601,15 @@ def authed(given):
 
 
 
+WATCHERS = set()  # phones that want the picture right now
+
+
+def limit_capture():
+    """The desktop sends no more frames than the fastest watching phone shows."""
+    if WAYLAND and WATCHERS:
+        desktop.limit(max(cl.fps for cl in WATCHERS))
+
+
 class Client:
     def __init__(self):
         self.mon_idx = 1
@@ -601,11 +632,17 @@ class Client:
     def watch(self, on):
         if WAYLAND and on != self.watching:
             self.watching = on
+            if on:
+                WATCHERS.add(self)
+            else:
+                WATCHERS.discard(self)
+            limit_capture()
             desktop.want(1 if on else -1)
 
     def configure(self, msg):
         if "fps" in msg:
             self.fps = min(max(float(msg["fps"]), 1), 30)
+            limit_capture()
         if "scale" in msg:
             self.scale = min(max(float(msg["scale"]), 0.2), 1.0)
         if "quality" in msg:
@@ -1016,6 +1053,7 @@ async def sound_handler(request):
         try:
             while (packet := await sound.queue.get()) is not None:
                 await ws.send_bytes(packet)
+                SENT[0] += len(packet)
         except (ConnectionError, RuntimeError):
             pass
         await ws.close()
@@ -1308,7 +1346,8 @@ async def ws_handler(request):
                 cl.paused = bool(msg.get("on"))
                 cl.force = True
             elif t == "status":
-                await ws.send_json({"t": "status", **await loop.run_in_executor(work_pool, pc.status)})
+                await ws.send_json({"t": "status", **await loop.run_in_executor(work_pool, pc.status),
+                                    **own_usage()})
             elif t == "device":
                 await manage_device(msg)
             elif t == "pcset":

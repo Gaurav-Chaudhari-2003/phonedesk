@@ -17,6 +17,26 @@ except ImportError:
 LINUX, MAC, WINDOWS = sys.platform.startswith("linux"), sys.platform == "darwin", sys.platform.startswith("win")
 
 
+_last = {}  # previous counters, to turn totals into speeds
+
+
+def _rates(now):
+    """Network and disk speed since the previous call (bytes and packets a second)."""
+    nics = psutil.net_io_counters(pernic=True)
+    net = [c for name, c in nics.items() if not name.startswith(("lo", "Loopback"))]
+    disk = psutil.disk_io_counters()
+    cur = {"netDown": sum(c.bytes_recv for c in net), "netUp": sum(c.bytes_sent for c in net),
+           "pktIn": sum(c.packets_recv for c in net), "pktOut": sum(c.packets_sent for c in net),
+           "diskRead": disk.read_bytes if disk else 0, "diskWrite": disk.write_bytes if disk else 0}
+    if "cur" in _last and now - _last["at"] < 0.5:  # two phones ask at once: same answer
+        return _last.get("rates", {})
+    if "cur" in _last:
+        took = now - _last["at"]
+        _last["rates"] = {k: max(0, round((v - _last["cur"][k]) / took)) for k, v in cur.items()}
+    _last.update(at=now, cur=cur)
+    return _last.get("rates", {})
+
+
 def status():
     if not psutil:
         return {}
@@ -24,6 +44,10 @@ def status():
     out = {"cpu": psutil.cpu_percent(), "mem": mem.percent, "memUsed": mem.total - mem.available,
            "memTotal": mem.total, "disk": disk.percent, "diskFree": disk.free,
            "up": int(time.time() - psutil.boot_time())}
+    try:
+        out.update(_rates(time.monotonic()))
+    except Exception:  # noqa: BLE001 - some systems hide these counters
+        pass
     battery = getattr(psutil, "sensors_battery", lambda: None)()
     if battery:
         out.update(battery=round(battery.percent), plugged=bool(battery.power_plugged))

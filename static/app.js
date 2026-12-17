@@ -425,7 +425,6 @@ function arrange() {
   b.classList.toggle('float', !S.pin);
   b.classList.toggle('mini', mini);
   b.classList.toggle('typing', kbOpen);
-  $('#btnPin').classList.toggle('on', S.pin);
   $('#pin').checked = S.pin;
   $('#land').checked = S.land;
   layout();
@@ -811,6 +810,19 @@ function closeSheets() {
   document.querySelectorAll('.sheet').forEach((s) => { s.hidden = true; });
   document.querySelectorAll('#bar button[data-act]').forEach((b) => { if (b.dataset.act !== 'zoom') b.classList.remove('on'); });
 }
+// PC, Tools and Settings share one button: a panel with three tabs, opening on the last one used.
+const MENU = { pc: '#sheetPc', tools: '#sheetTools', set: '#sheetSet' };
+function openMenu(tab) {
+  closeSheets();
+  S.menuTab = MENU[tab] ? tab : 'pc'; saveS();
+  const sheet = $(MENU[S.menuTab]);
+  sheet.prepend($('#menuTabs'));
+  sheet.hidden = false; sheet.scrollTop = 0;
+  document.querySelectorAll('#menuTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.menuTab));
+  $('#btnMenu').classList.add('on');
+  if (S.menuTab === 'pc') refreshPc();
+}
+document.querySelectorAll('#menuTabs button').forEach((b) => { noFocusSteal(b); b.addEventListener('click', () => openMenu(b.dataset.tab)); });
 function toggleSheet(id, barBtn) {
   const el = $(id), open = el.hidden;
   closeSheets();
@@ -823,10 +835,7 @@ function setMode(m) {
   document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
   showHint();
 }
-[['#btnMini', () => setMini(true)], ['#handle', () => setMini(false)], ['#btnPin', () => {
-  setPin(!S.pin);
-  toast(S.pin ? 'Buttons stay beside the picture' : 'Buttons hide when you touch the picture');
-}]].forEach(([id, fn]) => { noFocusSteal($(id)); $(id).addEventListener('click', fn); });
+[['#btnMini', () => setMini(true)], ['#handle', () => setMini(false)]].forEach(([id, fn]) => { noFocusSteal($(id)); $(id).addEventListener('click', fn); });
 $('#pin').addEventListener('change', (e) => setPin(e.target.checked));
 $('#land').addEventListener('change', (e) => {
   S.land = e.target.checked; saveS();
@@ -842,9 +851,7 @@ document.querySelectorAll('#bar button[data-act]').forEach((b) => {
       if (document.activeElement === kbd) kbd.blur();
       else { closeSheets(); resetKbd(); kbd.focus(); }
     } else if (act === 'keys') toggleSheet('#sheetKeys', b);
-    else if (act === 'tools') toggleSheet('#sheetTools', b);
-    else if (act === 'set') toggleSheet('#sheetSet', b);
-    else if (act === 'pc') { toggleSheet('#sheetPc', b); refreshPc(); }
+    else if (act === 'menu') { if (b.classList.contains('on')) closeSheets(); else openMenu(S.menuTab); }
     else if (act === 'term') { closeSheets(); Term.show(); }
     else if (act === 'zoom') {
       if (view.z > 1.01) { view.z = 1; applyView(); }

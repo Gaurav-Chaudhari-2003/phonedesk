@@ -46,7 +46,7 @@ microphone and camera. One script sets it up, and after that it starts by itself
 | 🎤 **Phone as microphone** | The phone's microphone becomes a microphone on the PC, for calls and recordings (Linux) |
 | 📷 **Phone as webcam** | The phone's camera shows up as a camera on the PC, front or back (Linux) |
 | ⏯️ **Media controls** | Play, pause, next, volume, and what is playing |
-| ⚡ **PC panel** | CPU, memory, temperature, battery, open apps, lock, sleep, restart, shut down, your own buttons |
+| ⚡ **PC panel** | CPU, memory, temperature, battery, network and disk speed, what PhoneDesk itself uses, open apps, lock, sleep, restart, shut down, your own buttons |
 | 🔋 **Power saving** | Screen capture off while nobody watches, unused phones disconnected, low priority |
 | ⚙️ **Settings** | Every option in one place on the phone, including the PC's settings |
 
@@ -111,9 +111,10 @@ Full details, the method and how to measure it yourself: [RESOURCES.md](RESOURCE
 | Move two fingers | Scroll | Pan |
 | Pinch | Zoom | Zoom |
 
-The page is shown sideways, with the buttons in a strip on the right: **Trackpad**, **Keyboard**, **Keys** (Ctrl, Alt,
-F-keys, shortcuts), **Zoom**, **Terminal**, **PC**, **Tools** (files, clipboard, sound, microphone, camera) and
-**Settings**. **›** hides the strip, **📌** keeps it beside the picture.
+The page is shown sideways, with five buttons in a strip on the right: **Keyboard**, **Keys** (Ctrl, Alt, F-keys,
+shortcuts), **Zoom**, **Terminal** and **Menu**. The menu has three tabs: **PC** (status, network speed, media, power,
+apps), **Tools** (files, clipboard, sound, microphone, camera) and **Settings**. At the top of the strip, **›** hides it
+and the small 🖱️ / 👆 icon switches between trackpad and direct touch.
 
 **Share from other apps:** open the *any network* link in Chrome, choose **Install app** or **Add to Home screen**, and
 PhoneDesk appears in the phone's Share menu. Shared files are saved on the PC, shared text lands in the clipboard box.
@@ -128,7 +129,7 @@ PhoneDesk appears in the phone's Share menu. Shared files are saved on the PC, s
 
 The first phone that opens the link is allowed automatically. Any other phone waits until you press **Allow** in the
 notification on the PC, or on a phone that is already connected. Allow it only if it shows the same 4-digit code.
-**Settings ➜ Phones that may connect** lists and removes them. On the PC:
+**Menu ➜ Settings ➜ Phones that may connect** lists and removes them. On the PC:
 
 ```
 .venv/bin/python server.py --devices        # list the phones
