@@ -4,6 +4,7 @@ import os
 import struct
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -258,6 +259,38 @@ class Unlock(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.post("bad"), 401)
         self.assertEqual(await self.post("good"), 429)
         self.assertEqual(self.opened, [])
+
+
+class FastRoute(unittest.TestCase):
+    def setUp(self):
+        self.t = t = object.__new__(server.Tunnel)  # without starting real tunnels
+        t.checking, t.checked, t.fast_url = threading.Lock(), -1000.0, "https://a-b.trycloudflare.com"
+        t.procs = {"cloudflared": mock.Mock()}
+        self.asked = 0
+        p = mock.patch.object(server.time, "sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def answer(self, good):
+        def look(_url):
+            self.asked += 1
+            return good
+        self.t._answers = look
+
+    def test_a_working_route_is_kept_and_not_asked_all_the_time(self):
+        self.answer(True)
+        self.assertEqual([self.t.check(), self.t.check()], [self.t.fast_url] * 2)
+        self.assertEqual(self.asked, 1)
+
+    def test_a_dead_route_is_replaced(self):
+        self.answer(False)
+        self.assertIsNone(self.t.check())
+        self.t.procs["cloudflared"].terminate.assert_called_once()
+
+    def test_no_internet_proves_nothing(self):
+        self.answer(None)
+        self.assertEqual(self.t.check(), "https://a-b.trycloudflare.com")
+        self.t.procs["cloudflared"].terminate.assert_not_called()
 
 
 class Buttons(unittest.TestCase):

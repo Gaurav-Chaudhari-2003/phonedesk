@@ -158,6 +158,7 @@ class WaylandDesktop:
         self.changed = threading.Event()  # users changed or the desktop closed the session
         self.rate = 30  # frames a second we take from the desktop, see CONVERTERS
         self.inhibit = None  # cookie while the PC is kept awake
+        self.lid = None  # open file while closing the lid does nothing
         threading.Thread(target=GLib.MainLoop().run, daemon=True, name="glib").start()
         self._subscribe("org.freedesktop.portal.Session", "Closed", self._on_closed)
         self._subscribe(CLIP, "SelectionTransfer", self._on_transfer)
@@ -207,6 +208,7 @@ class WaylandDesktop:
 
     def stay_awake(self, on):
         """A locked or sleeping PC stops remote control, so block idle + suspend while we run."""
+        self._ignore_lid(on)
         try:
             if on and self.inhibit is None:
                 self.inhibit = self.conn.call_sync(
@@ -220,6 +222,24 @@ class WaylandDesktop:
                     "Uninhibit", GLib.Variant("(u)", (cookie,)), None, Gio.DBusCallFlags.NONE, 5000, None)
         except GLib.Error as exc:
             print(f"[!] Could not change whether the PC stays awake: {exc.message}")
+
+    def _ignore_lid(self, on):
+        """Closing the lid does not count as idle: logind has its own lock for it. Without this lock a power
+        cut puts a closed laptop to sleep, even when it may stay awake while charging. An almost empty
+        battery still does."""
+        try:
+            if on and self.lid is None:
+                reply, files = Gio.bus_get_sync(Gio.BusType.SYSTEM).call_with_unix_fd_list_sync(
+                    "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+                    "Inhibit", GLib.Variant("(ssss)", ("handle-lid-switch", "PhoneDesk", "Remote control is on",
+                                                       "block")),
+                    None, Gio.DBusCallFlags.NONE, 5000, None, None)
+                self.lid = files.get(reply.unpack()[0])
+            elif not on and self.lid is not None:
+                fd, self.lid = self.lid, None
+                os.close(fd)
+        except GLib.Error as exc:
+            print(f"[!] Closing the lid may put the PC to sleep: {exc.message}")
 
     def limit(self, fps):
         """The most frames a second any watching phone shows. Called from the web server's thread."""

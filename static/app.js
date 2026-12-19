@@ -76,7 +76,12 @@ async function fastUrl() {
   } catch (e) { return null; }
 }
 if (viaFunnel) setInterval(async () => { // on the slow route: switch as soon as the fast one is up
-  if (!onFast && ws && ws.readyState === 1 && !g && await fastUrl()) ws.close();
+  if (onFast || !ws || ws.readyState !== 1 || g) return;
+  const url = await fastUrl();
+  if (!url) return;
+  try { await fetch(url, { mode: 'no-cors', signal: AbortSignal.timeout(8000) }); } // does this phone reach it?
+  catch (e) { fastRest = Date.now() + 120000; return; } // then keep the connection that works
+  if (!onFast && ws && ws.readyState === 1 && !g) ws.close();
 }, 15000);
 
 async function connect() {

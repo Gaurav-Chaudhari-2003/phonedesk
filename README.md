@@ -190,9 +190,8 @@ PC once, because without a desktop session there is no screen to share.
   PhoneDesk runs, unless you allow it in Settings.
 - Wayland: GNOME never shares its lock screen. When the PC is locked, the phone shows an **Unlock** button for the PC's
   password instead. It needs the *any network* (https) link. After 5 wrong passwords it waits 5 minutes.
-- Linux laptops sleep when the lid is closed. To stay reachable with a closed lid while charging, put `[Login]` and, on the
-  next line, `HandleLidSwitchExternalPower=ignore` into `/etc/systemd/logind.conf.d/50-phonedesk-lid.conf`. Then run
-  `sudo systemctl reload systemd-logind`.
+- Wayland laptops stay awake with the lid closed, on battery too, so that a power cut does not end the connection. Do not
+  put such a laptop into a bag: stop PhoneDesk first, or turn off "Keep the PC awake" in Settings.
 - Wayland: characters that are not on the keyboard layout (Hindi, emoji) are pasted with Ctrl+V, which most terminals
   ignore.
 - Windows: the lock screen and Ctrl+Alt+Del cannot be controlled.

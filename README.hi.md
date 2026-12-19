@@ -182,9 +182,8 @@ karna padta hai, tabhi screen milti hai.
   Settings mein allow na karo.
 - Wayland: GNOME apni lock screen kisi ko nahi dikhata. PC lock ho to phone pe **Unlock** button aata hai, wahan PC ka
   password daalo. Iske liye *any network* (https) wala link chahiye. 5 galat password ke baad 5 minute rukna padta hai.
-- Linux laptop dhakkan band karne pe so jata hai. Charger laga ho tab jaga rakhna ho to
-  `/etc/systemd/logind.conf.d/50-phonedesk-lid.conf` mein `[Login]` aur agli line pe `HandleLidSwitchExternalPower=ignore`
-  likho, phir `sudo systemctl reload systemd-logind` chalao.
+- Wayland laptop dhakkan band karne pe bhi jaga rehta hai, battery pe bhi, taaki bijli jaane se connection na toote. Aise
+  laptop ko bag mein mat rakhna: pehle PhoneDesk band karo, ya Settings mein "Keep the PC awake" off karo.
 - Wayland: Hindi/emoji Ctrl+V se paste hote hain, zyadatar terminal mein nahi chalte.
 - Windows: lock screen aur Ctrl+Alt+Del control nahi hote.
 - macOS: System Settings ➜ Privacy & Security mein terminal ko **Screen Recording** aur **Accessibility** do.

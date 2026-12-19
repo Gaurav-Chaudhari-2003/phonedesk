@@ -15,6 +15,7 @@ import secrets
 import shutil
 import signal
 import socket
+import ssl
 import struct
 import subprocess
 import sys
@@ -1463,7 +1464,8 @@ async def fast_handler(request):
     if not authed(request.headers.get("X-Token", "")):
         await asyncio.sleep(1)
         return web.json_response({"error": "forbidden"}, status=403)
-    return web.json_response({"url": tunnel.fast_url if tunnel else None})
+    url = await asyncio.get_running_loop().run_in_executor(work_pool, tunnel.check) if tunnel else None
+    return web.json_response({"url": url})
 
 
 class Guesses:
@@ -1691,7 +1693,10 @@ class Tunnel:
         self.funnel_ok = False
         self.funnel_known = threading.Event()
         threading.Thread(target=self._run_funnel, daemon=True, name="funnel").start()
+        self.checking = threading.Lock()
+        self.checked = 0.0  # when the fast route was last seen working
         threading.Thread(target=self._run_cloudflare, daemon=True, name="cloudflare").start()
+        threading.Thread(target=self._after_sleep, daemon=True, name="wake").start()
 
     def _run_funnel(self):
         if shutil.which("tailscale"):
@@ -1758,6 +1763,54 @@ class Tunnel:
             print("    " + "\n    ".join(tail), flush=True)
             time.sleep(5)
 
+    def _answers(self, url):
+        """Does the Cloudflare address work from outside? None when we cannot tell, e.g. without internet."""
+        host = url.split("//")[1]
+        try:
+            req = urllib.request.Request(f"https://1.1.1.1/dns-query?name={host}&type=A",
+                                         headers={"accept": "application/dns-json"})
+            with urllib.request.urlopen(req, timeout=3) as res:
+                found = [a["data"] for a in json.load(res).get("Answer", []) if a.get("type") == 1]
+            if not found:
+                return False
+            with socket.create_connection((found[0], 443), timeout=3) as raw, \
+                    ssl.create_default_context().wrap_socket(raw, server_hostname=host) as tls:
+                tls.sendall(f"HEAD / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+                return int(tls.recv(64).split()[1]) < 500
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def check(self, fresh=30):
+        """The fast route, if it works. After a long sleep of the PC Cloudflare has forgotten the tunnel while
+        cloudflared still believes in it: then it is started again. Looks at most every `fresh` seconds."""
+        with self.checking:
+            url = self.fast_url
+            if not url or time.monotonic() - self.checked < fresh:
+                return url
+            good = self._answers(url)
+            if good is False:
+                time.sleep(1)
+                good = self._answers(url)
+            if good:
+                self.checked = time.monotonic()
+            elif good is False and self.fast_url == url:
+                print("[!] The fast route is dead, getting a new one", flush=True)
+                self.fast_url = None
+                self.procs["cloudflared"].terminate()
+            return self.fast_url
+
+    def _after_sleep(self):
+        """Nobody can ask for a new address over a dead one, so look by ourselves when the PC woke up."""
+        last, look = time.time(), False
+        while not self.stopping:
+            time.sleep(30)
+            now = time.time()
+            look = look or now - last > 90
+            last = now
+            if look:
+                before = self.checked
+                look = bool(self.check(0)) and self.checked == before  # could not tell: look again
+
     def _announce(self, url):
         proc = self.procs["cloudflared"]
         # A phone that asks for the new name too early remembers "does not exist" for minutes,
@@ -1776,6 +1829,7 @@ class Tunnel:
         time.sleep(3)
         if proc.poll() is not None:
             return  # this tunnel is already gone again
+        self.checked = time.monotonic()
         self.fast_url = url
         print("[ok] Fast route is up", flush=True)
         self.funnel_known.wait(30)

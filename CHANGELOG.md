@@ -16,6 +16,7 @@ All notable changes. Dates are the release dates on `main`.
 - Send whole folders from the phone, into any folder on the PC.
 - Download a whole folder from the PC as a zip file.
 - **Unlock from the phone** (Linux, Wayland): a locked PC shows an Unlock button that takes the PC's password.
+- A laptop stays reachable with the lid closed, also when the power fails (Linux, Wayland).
 - Media controls: play, pause, next, previous, volume, and what is playing.
 - `./start.sh` sets up everything on the first run: missing system parts, Python packages, the link for any network
   (downloads `cloudflared`) and the start after login. macOS starts after login too, and `start-windows.bat` does the same
@@ -25,6 +26,9 @@ All notable changes. Dates are the release dates on `main`.
 - The **Sleep** button is gone: a sleeping PC cannot be woken up from the phone.
 - The **More** panel is split into **Tools** and **Settings**.
 - `./start.sh` shows the links of the running service instead of starting a second copy.
+
+### Fixed
+- After a long sleep of the PC the fast route was dead, and phones lost the connection every minute.
 
 ## 2026-12-15
 
