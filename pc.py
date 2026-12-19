@@ -59,9 +59,7 @@ def status():
     return out
 
 
-POWER = {
-    "sleep": ["systemctl", "suspend"] if LINUX else ["pmset", "sleepnow"] if MAC else
-             ["rundll32.exe", "powrprof.dll,SetSuspendState", "0", "1", "0"],
+POWER = {  # no sleep: nothing on the phone could wake the PC up again
     "restart": ["systemctl", "reboot"] if LINUX else
                ["osascript", "-e", 'tell app "System Events" to restart'] if MAC else ["shutdown", "/r", "/t", "3"],
     "shutdown": ["systemctl", "poweroff"] if LINUX else

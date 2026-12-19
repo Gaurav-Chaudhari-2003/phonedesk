@@ -202,7 +202,7 @@ for (const name of PC_SET) {
 // Own dialogs: the browser's would end full screen, and could not be turned sideways.
 // Result: true / false, or the text / null with an input, or undefined when closed by the page.
 let closeAsk = () => {};
-function ask({ title, text = '', ok = 'OK', cancel = 'Cancel', input }) {
+function ask({ title, text = '', ok = 'OK', cancel = 'Cancel', input, secret = false }) {
   closeAsk();
   const box = $('#dlg'), field = $('#dlg input'), typed = input !== undefined;
   $('#dlg h2').textContent = title;
@@ -210,11 +210,12 @@ function ask({ title, text = '', ok = 'OK', cancel = 'Cancel', input }) {
   $('#dlgYes').textContent = ok;
   $('#dlgNo').textContent = cancel;
   field.hidden = !typed;
+  field.type = secret ? 'password' : 'text';
   field.value = typed ? input : '';
   box.hidden = false;
   if (typed) field.focus();
   return new Promise((done) => {
-    const end = (v) => { box.hidden = true; field.blur(); closeAsk = () => {}; done(v); };
+    const end = (v) => { box.hidden = true; field.value = ''; field.blur(); closeAsk = () => {}; done(v); };
     closeAsk = () => end(undefined);
     $('#dlg form').onsubmit = (e) => { e.preventDefault(); end(typed ? field.value : true); };
     $('#dlgNo').onclick = () => end(typed ? null : false);
@@ -232,7 +233,7 @@ function onMessage(e) {
     else if (m.t === 'pending') {
       gate('Waiting for the PC', 'This phone is new. Press "Allow" in the notification on the PC, or on a phone that is already connected.\nIt shows the same code:', m.code);
     }
-    else if (m.t === 'wait') setWaiting(m.text);
+    else if (m.t === 'wait') setWaiting(m.text, m.locked);
     else if (m.t === 'pong') stats.rtt = Math.round(performance.now() - m.ts);
     else if (m.t === 'clip') { $('#clipText').value = m.text; toast('Got the PC clipboard'); }
     return;
@@ -315,11 +316,38 @@ async function drawVideo(buf) {
   send({ t: 'ack' });
 }
 
-function setWaiting(text) {
+let unlocking = false;
+function setWaiting(text, locked = false) {
   waiting = text;
   $('#wait').hidden = !text;
-  $('#wait').textContent = text;
+  $('#wait span').textContent = text;
+  $('#unlockBtn').hidden = !locked;
+  if (!locked && unlocking) closeAsk(); // somebody unlocked it at the PC
 }
+
+// the button lies on the picture, which takes every touch for itself
+['touchstart', 'touchmove', 'touchend'].forEach((t) => $('#unlockBtn').addEventListener(t, (e) => e.stopPropagation()));
+// GNOME never shares its lock screen, so the password is asked for here and checked by the PC.
+// It goes straight to this page's own address, not over the fast route.
+$('#unlockBtn').addEventListener('click', async () => {
+  if (!window.isSecureContext) return toast('Open the https link to unlock the PC from here');
+  let text = 'The password you log in to the PC with.';
+  for (;;) {
+    unlocking = true;
+    const password = await ask({ title: 'Unlock the PC', text, ok: 'Unlock', input: '', secret: true });
+    unlocking = false;
+    if (!password) return;
+    toast('Unlocking…');
+    try {
+      const r = await fetch('/api/unlock', {
+        method: 'POST', headers: { 'X-Token': token, 'X-Device': me, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }), signal: AbortSignal.timeout(30000),
+      });
+      if (r.ok) return;
+      text = (await r.json()).error;
+    } catch (e) { text = 'No answer from the PC. Try again.'; }
+  }
+});
 
 function onHello(m) {
   info = { ...info, ...m };

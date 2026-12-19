@@ -11,13 +11,13 @@
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
-<link rel="stylesheet" href="/static/style.css?v=8">
+<link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
 <main id="stage">
   <div id="screen"><canvas id="cv"></canvas></div>
   <div id="cursor"></div>
-  <div id="wait" hidden></div>
+  <div id="wait" hidden><span></span><button id="unlockBtn" hidden>🔓 Unlock</button></div>
   <div id="status"><i id="dot"></i><span id="stat">Connecting…</span></div>
   <div id="modsBadge" hidden></div>
   <div id="hint">
@@ -134,7 +134,6 @@
   <h3>Power</h3>
   <div class="seg" id="powerSeg">
     <button data-power="lock">🔒 Lock</button>
-    <button data-power="sleep">🌙 Sleep</button>
     <button data-power="restart">🔄 Restart</button>
     <button data-power="shutdown">⏻ Shut down</button>
   </div>
@@ -199,9 +198,9 @@
 </section>
 
 <div id="toast"></div>
-<script src="/static/app.js?v=8"></script>
-<script src="/static/pc.js?v=8"></script>
-<script src="/static/phone.js?v=8"></script>
-<script src="/static/terminal.js?v=8"></script>
+<script src="/static/app.js?v=9"></script>
+<script src="/static/pc.js?v=9"></script>
+<script src="/static/phone.js?v=9"></script>
+<script src="/static/terminal.js?v=9"></script>
 </body>
 </html>

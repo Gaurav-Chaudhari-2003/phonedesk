@@ -35,6 +35,7 @@ import devices
 import media
 import pc
 import terminal
+import unlock
 
 WAYLAND = sys.platform.startswith("linux") and (
     os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY")))
@@ -692,7 +693,8 @@ async def stream_pictures(ws, cl, enc):
         if not mons:  # Wayland: no permission yet, or the PC is locked
             if desktop.status != waiting:
                 waiting, shown = desktop.status, None
-                await ws.send_json({"t": "wait", "text": waiting})
+                await ws.send_json({"t": "wait", "text": waiting,
+                                    "locked": desktop.locked and not CONFIG["view_only"]})
             await asyncio.sleep(0.3)
             continue
         generation = desktop.generation if WAYLAND else 1
@@ -1464,6 +1466,58 @@ async def fast_handler(request):
     return web.json_response({"url": tunnel.fast_url if tunnel else None})
 
 
+class Guesses:
+    """Wrong passwords for the lock screen, of all phones together."""
+    MOST, REST = 5, 300
+
+    def __init__(self):
+        self.busy = asyncio.Lock()  # one at a time
+        self.wrong, self.rest_until = 0, 0.0
+
+    def left(self):
+        """Seconds until the next try is allowed."""
+        return max(0, int(self.rest_until - time.monotonic() + 0.99))
+
+    def note(self, right):
+        self.wrong = 0 if right else self.wrong + 1
+        if self.wrong >= self.MOST:
+            self.wrong, self.rest_until = 0, time.monotonic() + self.REST
+
+
+guesses = Guesses()
+
+
+async def unlock_handler(request):
+    """Unlocks the PC with its own password. The password is neither stored nor printed."""
+    if not WAYLAND or CONFIG["view_only"] or not allowed_request(request):
+        return web.json_response({"error": "This phone may not unlock the PC"}, status=403)
+    if request.remote not in ("127.0.0.1", "::1"):  # straight over the Wi-Fi: not encrypted
+        return web.json_response({"error": "Open the https link to unlock the PC"}, status=403)
+    dev = known.allowed(request.headers.get("X-Device"))
+    touch(dev["id"])
+    try:
+        password = str((await request.json())["password"])
+    except (ValueError, KeyError, TypeError):
+        return web.json_response({"error": "No password"}, status=400)
+    async with guesses.busy:
+        if guesses.left():
+            return web.json_response(
+                {"error": f"Too many wrong passwords. Try again in {guesses.left()} seconds"}, status=429)
+        loop = asyncio.get_running_loop()
+        try:
+            right = await loop.run_in_executor(None, unlock.right_password, password)
+            guesses.note(right)
+            if not right:
+                print(f"[!] {dev['name']} tried to unlock the PC with a wrong password")
+                return web.json_response({"error": "Wrong password"}, status=401)
+            await loop.run_in_executor(None, unlock.unlock)
+        except (OSError, AttributeError, subprocess.SubprocessError) as exc:
+            print(f"[!] Could not unlock the PC: {exc}")
+            return web.json_response({"error": "The PC could not be unlocked from here"}, status=500)
+    print(f"[ok] {dev['name']} unlocked the PC")
+    return web.json_response({"ok": True})
+
+
 async def index_handler(request):
     return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
@@ -1493,6 +1547,7 @@ def make_app():
     app.router.add_get("/download/{ticket}", download_handler)
     app.router.add_get("/api/fast", fast_handler)
     app.router.add_post("/upload", upload_handler)
+    app.router.add_post("/api/unlock", unlock_handler)
     app.router.add_static("/static", STATIC)
     app.on_response_prepare.append(no_stale_files)
     app.on_shutdown.append(on_shutdown)

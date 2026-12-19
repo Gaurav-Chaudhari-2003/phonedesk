@@ -145,6 +145,7 @@ class WaylandDesktop:
         self.screens = []
         self.generation = 0  # goes up on every new session; 0 = never connected
         self.status = "Waiting for permission on the PC"
+        self.locked = False
         self.pos = (0.0, 0.0)  # Wayland hides the real pointer position, so we keep our own
         self.clip_text = None  # text we put on the clipboard, None when another app owns it
         self.clip_mimes = []
@@ -251,8 +252,9 @@ class WaylandDesktop:
                 self.changed.wait()
                 self.changed.clear()
                 continue
-            if self._locked():
-                self.status = "The PC is locked. Unlock it to continue"
+            self.locked = self._locked()
+            if self.locked:  # GNOME shows its lock screen to nobody but the person at the PC
+                self.status = "The PC is locked"
                 time.sleep(2)
                 continue
             self.status = ("Starting screen sharing…" if self.token_file.exists()

@@ -47,7 +47,7 @@ microphone and camera. One script sets it up, and after that it starts by itself
 | 🎤 **Phone as microphone** | The phone's microphone becomes a microphone on the PC, for calls and recordings (Linux) |
 | 📷 **Phone as webcam** | The phone's camera shows up as a camera on the PC, front or back (Linux) |
 | ⏯️ **Media controls** | Play, pause, next, volume, and what is playing |
-| ⚡ **PC panel** | CPU, memory, temperature, battery, network and disk speed, what PhoneDesk itself uses, open apps, lock, sleep, restart, shut down, your own buttons |
+| ⚡ **PC panel** | CPU, memory, temperature, battery, network and disk speed, what PhoneDesk itself uses, open apps, lock, restart, shut down, your own buttons |
 | 🔋 **Power saving** | Screen capture off while nobody watches, unused phones disconnected, low priority |
 | ⚙️ **Settings** | Every option in one place on the phone, including the PC's settings |
 
@@ -188,6 +188,11 @@ PC once, because without a desktop session there is no screen to share.
 - Sound, smooth video, phone microphone and phone camera need Linux on the PC.
 - A PC that is off or asleep cannot be switched on from the phone. On Wayland the PC does not lock or sleep by itself while
   PhoneDesk runs, unless you allow it in Settings.
+- Wayland: GNOME never shares its lock screen. When the PC is locked, the phone shows an **Unlock** button for the PC's
+  password instead. It needs the *any network* (https) link. After 5 wrong passwords it waits 5 minutes.
+- Linux laptops sleep when the lid is closed. To stay reachable with a closed lid while charging, put `[Login]` and, on the
+  next line, `HandleLidSwitchExternalPower=ignore` into `/etc/systemd/logind.conf.d/50-phonedesk-lid.conf`. Then run
+  `sudo systemctl reload systemd-logind`.
 - Wayland: characters that are not on the keyboard layout (Hindi, emoji) are pasted with Ctrl+V, which most terminals
   ignore.
 - Windows: the lock screen and Ctrl+Alt+Del cannot be controlled.

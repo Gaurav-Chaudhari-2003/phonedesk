@@ -15,12 +15,14 @@ All notable changes. Dates are the release dates on `main`.
 - **Share ➜ PhoneDesk** from other phone apps, after installing the page as an app.
 - Send whole folders from the phone, into any folder on the PC.
 - Download a whole folder from the PC as a zip file.
+- **Unlock from the phone** (Linux, Wayland): a locked PC shows an Unlock button that takes the PC's password.
 - Media controls: play, pause, next, previous, volume, and what is playing.
 - `./start.sh` sets up everything on the first run: missing system parts, Python packages, the link for any network
   (downloads `cloudflared`) and the start after login. macOS starts after login too, and `start-windows.bat` does the same
   on Windows.
 
 ### Changed
+- The **Sleep** button is gone: a sleeping PC cannot be woken up from the phone.
 - The **More** panel is split into **Tools** and **Settings**.
 - `./start.sh` shows the links of the running service instead of starting a second copy.
 

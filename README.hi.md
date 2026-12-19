@@ -45,7 +45,7 @@ Ek script sab setup kar deti hai, uske baad PC ke saath apne-aap chalu hota hai.
 | 🎤 **Phone ka mic** | Phone ka mic PC pe mic ban jaata hai: call, recording (Linux) |
 | 📷 **Phone ka camera** | Phone ka camera PC pe webcam ban jaata hai, aage ya peeche wala (Linux) |
 | ⏯️ **Media controls** | Play, pause, next, volume, aur kya chal raha hai |
-| ⚡ **PC panel** | CPU, memory, temperature, battery, network aur disk ki speed, PhoneDesk khud kitna le raha hai, apps kholna, lock, sleep, restart, shut down, apne button |
+| ⚡ **PC panel** | CPU, memory, temperature, battery, network aur disk ki speed, PhoneDesk khud kitna le raha hai, apps kholna, lock, restart, shut down, apne button |
 | 🔋 **Power bachao** | Koi nahi dekh raha to screen capture band, idle phone disconnect, low priority |
 | ⚙️ **Settings** | Saari settings phone pe ek hi jagah, PC wali bhi |
 
@@ -180,6 +180,11 @@ karna padta hai, tabhi screen milti hai.
 - Awaaz, smooth video, phone ka mic aur camera sirf Linux PC pe.
 - Band ya sleep wala PC phone se on nahi hota. Wayland pe PhoneDesk chalte waqt PC khud lock/sleep nahi hota, jab tak
   Settings mein allow na karo.
+- Wayland: GNOME apni lock screen kisi ko nahi dikhata. PC lock ho to phone pe **Unlock** button aata hai, wahan PC ka
+  password daalo. Iske liye *any network* (https) wala link chahiye. 5 galat password ke baad 5 minute rukna padta hai.
+- Linux laptop dhakkan band karne pe so jata hai. Charger laga ho tab jaga rakhna ho to
+  `/etc/systemd/logind.conf.d/50-phonedesk-lid.conf` mein `[Login]` aur agli line pe `HandleLidSwitchExternalPower=ignore`
+  likho, phir `sudo systemctl reload systemd-logind` chalao.
 - Wayland: Hindi/emoji Ctrl+V se paste hote hain, zyadatar terminal mein nahi chalte.
 - Windows: lock screen aur Ctrl+Alt+Del control nahi hote.
 - macOS: System Settings ➜ Privacy & Security mein terminal ko **Screen Recording** aur **Accessibility** do.

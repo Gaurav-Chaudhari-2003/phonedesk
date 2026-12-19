@@ -128,8 +128,7 @@ function showApps() {
 $('#appFind').addEventListener('input', showApps);
 
 const POWER = {
-  lock: ['Lock the PC?', 'Somebody has to unlock it at the PC before you can control it again.', 'Lock'],
-  sleep: ['Put the PC to sleep?', 'Somebody has to wake it up at the PC before you can connect again.', 'Sleep'],
+  lock: ['Lock the PC?', 'To control it again, unlock it at the PC, or from here with the PC\'s password if the PC runs Linux.', 'Lock'],
   restart: ['Restart the PC?', 'Unsaved work is lost. Afterwards somebody has to log in at the PC before you can connect again.', 'Restart'],
   shutdown: ['Shut down the PC?', 'Unsaved work is lost. You cannot switch it on again from here.', 'Shut down'],
 };

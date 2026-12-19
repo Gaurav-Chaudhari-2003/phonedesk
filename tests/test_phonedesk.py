@@ -21,6 +21,7 @@ for name in ("mss", "pynput", "pynput.keyboard", "pynput.mouse"):
 import devices  # noqa: E402
 import pc  # noqa: E402
 import server  # noqa: E402
+import unlock  # noqa: E402
 
 A, B = "a" * 48, "b" * 48
 
@@ -196,6 +197,67 @@ class PcState(unittest.TestCase):
             self.assertIn(key, state)
             self.assertGreaterEqual(state[key], 0)
         self.assertGreater(state["pdSent"], 0)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "PAM is a Linux thing")
+class Password(unittest.TestCase):
+    def test_pam_gets_the_password_and_its_answer_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            check = Path(d) / "check.sh"
+            check.write_text('#!/bin/sh\n[ "$(tr -d "\\0")" = "r1ght pass" ]\n')
+            check.chmod(0o755)
+            (Path(d) / "phonedesk-test").write_text(
+                f"auth required pam_exec.so quiet expose_authtok {check}\n")
+            self.assertTrue(unlock.right_password("r1ght pass", "phonedesk-test", d))
+            self.assertFalse(unlock.right_password("wrong", "phonedesk-test", d))
+            self.assertFalse(unlock.right_password("", "phonedesk-test", d))
+
+
+class Unlock(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        known = devices.Devices(Path(self.tmp.name) / "devices.json")
+        known.knock(A, "one", "ip")
+        self.opened, self.tried = [], []
+
+        def right(password):
+            self.tried.append(password)
+            return password == "good"
+
+        for target, name, value in (
+                (server, "WAYLAND", True), (server, "known", known), (server, "guesses", server.Guesses()),
+                (unlock, "right_password", right), (unlock, "unlock", lambda: self.opened.append(1))):
+            p = mock.patch.object(target, name, value, create=True)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.dict(server.CONFIG, {"token": "t" * 20, "view_only": False})
+        p.start()
+        self.addCleanup(p.stop)
+
+    async def post(self, password, token="t" * 20, device=A, remote="127.0.0.1"):
+        async def body():
+            return {"password": password}
+        request = mock.Mock(headers={"X-Token": token, "X-Device": device}, remote=remote, json=body)
+        return (await server.unlock_handler(request)).status
+
+    async def test_only_an_allowed_phone_with_the_right_password(self):
+        self.assertEqual(await self.post("good", token="x"), 403)
+        self.assertEqual(await self.post("good", device=B), 403)
+        self.assertEqual(await self.post("good", remote="192.168.0.7"), 403)  # not encrypted
+        with mock.patch.dict(server.CONFIG, {"view_only": True}):
+            self.assertEqual(await self.post("good"), 403)
+        self.assertEqual(self.tried, [])
+        self.assertEqual(await self.post("bad"), 401)
+        self.assertEqual(self.opened, [])
+        self.assertEqual(await self.post("good"), 200)
+        self.assertEqual(self.opened, [1])
+
+    async def test_guessing_is_stopped(self):
+        for _ in range(server.Guesses.MOST):
+            self.assertEqual(await self.post("bad"), 401)
+        self.assertEqual(await self.post("good"), 429)
+        self.assertEqual(self.opened, [])
 
 
 class Buttons(unittest.TestCase):
